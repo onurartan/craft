@@ -118,8 +118,10 @@ func main() {
 
 	// Root command: Default behavior is to initiate a full build.
 	rootCmd := &cobra.Command{
-		Use:   "craft",
-		Short: "Professional Go Build Engine",
+		Use:           "craft",
+		Short:         "Professional Go Build Engine",
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			activeCmd = cmd
 		},
@@ -138,6 +140,10 @@ func main() {
 	registerCLICommands(rootCmd)
 
 	if err := rootCmd.Execute(); err != nil {
+		if strings.HasPrefix(err.Error(), "unknown command") {
+			pterm.Error.Println(err.Error())
+			rootCmd.Usage()
+		}
 		os.Exit(1)
 	}
 }
@@ -323,11 +329,9 @@ func executeRunProcess(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	UI.PrintBanner()
 	AppConfig.Platforms = []string{"current"}
 	AppConfig.BuildAll = false
 
-	pterm.Info.Printf("Orchestrating temporary build for execution...\n")
 	if err := executeBuildProcess(true); err != nil {
 		return err
 	}
@@ -360,8 +364,6 @@ func executeIRunProcess(cmd *cobra.Command, args []string) error {
 		pterm.Info.Println("This often indicates a missing 'package main' or 'func main()'.")
 		return fmt.Errorf("invalid executable format")
 	}
-
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Running Project..."))
 
 	// Pre-Run hook
 	if err := RunScriptHook("pre_run", AppConfig.Scripts.PreRun); err != nil {

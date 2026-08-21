@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
@@ -12,14 +13,16 @@ func registerCLICommands(rootCmd *cobra.Command) {
 	rootCmd.AddGroup(&cobra.Group{ID: "core", Title: "Core Commands"})
 	rootCmd.AddGroup(&cobra.Group{ID: "go", Title: "Go Toolchain Wrappers"})
 	rootCmd.AddGroup(&cobra.Group{ID: "diag", Title: "Diagnostics & Tools"})
-	rootCmd.AddGroup(&cobra.Group{ID: "custom", Title: "Custom Task Macros"})
 
 	initCmd := &cobra.Command{
-		Use:     "init [name]",
+		Use:     "init [name|fix]",
 		Short:   "Smart initialization of " + ConfigFileName,
 		GroupID: "core",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			UI.PrintBanner()
+			if len(args) > 0 && args[0] == "fix" {
+				return ExecuteInitFixProcess()
+			}
 			return ExecuteInitProcess(args)
 		},
 	}
@@ -65,7 +68,7 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	runCmd := &cobra.Command{
 		Use:     "run",
-		Short:   "Compile and execute current host binary",
+		Short:   "Compile and execute current host binary, or run a custom task",
 		GroupID: "core",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return executeRunProcess(cmd, args)
@@ -275,6 +278,19 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	ConfigLoad()
 	injectCustomCommands(rootCmd)
+
+	// Add custom commands to runCmd.Long dynamically!
+	if len(AppConfig.Commands) > 0 {
+		var sb strings.Builder
+		sb.WriteString("Compile and execute current host binary.\n\n")
+		sb.WriteString("Available Custom Tasks (from .craft.yaml):\n")
+		for key := range AppConfig.Commands {
+			if key != "envs" {
+				sb.WriteString(fmt.Sprintf("  craft run %s\n", key))
+			}
+		}
+		runCmd.Long = sb.String()
+	}
 
 	versionCmd := &cobra.Command{
 		Use:     "version",

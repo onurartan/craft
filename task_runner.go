@@ -39,9 +39,12 @@ func buildCobraCommand(cmdName string, cmdData interface{}, depth int) *cobra.Co
 
 	customCmd := &cobra.Command{
 		Use:                cmdName,
-		Short:              fmt.Sprintf("Custom task: %s", cmdName),
+		Short:              fmt.Sprintf("[DEPRECATED] Custom task: %s", cmdName),
+		Hidden:             true, // Hide from the main help menu
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			pterm.Warning.Printf("Deprecation Warning: Running custom tasks directly via 'craft %s' is deprecated.\n", cmdName)
+			pterm.Warning.Printf("Please use 'craft run %s' instead.\n\n", cmdName)
 			return executeCustomCommand(cmdName, cmdData, args, 0)
 		},
 	}
@@ -84,13 +87,12 @@ func injectCustomCommands(rootCmd *cobra.Command) {
 		}
 
 		if reservedCommands[key] {
-			pterm.Warning.Printf("[craft] '%s' is a reserved command and cannot be overridden by .craft.yaml\n", key)
+			// Don't print warning here, it will be annoying.
 			continue
 		}
 
 		cmd := buildCobraCommand(key, val, 1)
 		if cmd != nil {
-			cmd.GroupID = "custom"
 			rootCmd.AddCommand(cmd)
 		}
 	}

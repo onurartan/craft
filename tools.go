@@ -679,6 +679,13 @@ func ExecuteInlineScript(args []string) error {
 			}
 		}
 
+		if err := scanner.Err(); err != nil {
+			if spinner != nil {
+				spinner.Fail("Error reading dependency output")
+			}
+			return err
+		}
+
 		if err := tidyCmd.Wait(); err != nil {
 			if spinner != nil {
 				spinner.Fail("Dependency resolution failed! Please check your imports.")

@@ -67,6 +67,7 @@ commands:
 # Build Profiles
 # ==============================================================================
 profiles:
+  # NPM For example
   npm:
     output_dir: npm/bin
     name: ""

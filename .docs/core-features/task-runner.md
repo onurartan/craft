@@ -157,31 +157,37 @@ Now, whenever you save an HTML file, Craft will instantly compile your Tailwind 
 
 ## 7. Execution Syntax & Bypassing
 
-You can execute your custom tasks from the terminal in two equivalent ways:
+You execute your custom tasks from the terminal using the `craft run` command:
 
 ```bash
-# 1. Direct Invocation
-$ craft setup
-$ craft migrate db --force
-
-# 2. NPM-Style Invocation
 $ craft run setup
 $ craft run migrate db --force
 ```
 
+> [!NOTE]
+> **Deprecation Notice**: In previous versions, you could run tasks directly (e.g. `craft setup`). This behavior is now deprecated to prevent namespace collisions with core CLI commands. Please use `craft run <task>` moving forward.
+
+### The Dual-Purpose of `craft run` (Smart Fallback)
+
+`craft run` is an intelligent command with a dual-purpose:
+1. **Task Execution**: It first checks if the provided argument matches a custom task defined in your `.craft.yaml`. If it does, it executes that macro.
+2. **Project Execution**: If no matching task is found, Craft automatically falls back to its core behavior—it seamlessly compiles your Go project and executes the binary, passing any arguments directly to your application.
+
+For example, if `install` is **not** defined in your `.craft.yaml`, running `craft run install` will compile your project and run your new binary with the argument `install` (`./bin/your_app install`).
+
 ### The `--` Bypass Operator
 
-Since `craft run` is originally designed to execute your *Go application*, what happens if you want to pass an argument to your Go app that shares the exact same name as a custom task in your `.craft.yaml`? 
+What happens if you want to pass an argument to your Go app that shares the exact same name as a custom task in your `.craft.yaml`? 
 
-Craft will prioritize executing the YAML task. To bypass this and force Craft to pass the argument directly to your Go application, use the `--` operator:
+Craft will prioritize executing the YAML task. To bypass the Task Runner completely and force Craft to pass the argument directly to your compiled Go application, use the `--` operator:
 
 ```bash
 # Executes the custom task named "seed" defined in .craft.yaml
 $ craft run seed
 
-# Compiles the project and passes the string "seed" directly to your Go binary
+# Compiles the project and passes the string "seed" directly to your Go binary, ignoring any tasks
 $ craft run -- seed
 ```
 
 ### Core Protection
-Craft strictly protects its core commands. If you accidentally define a task named `build`, `dev`, `run`, `init`, or `toolchain`, Craft will issue a warning and ignore your custom definition, ensuring the core CLI remains functional.
+Craft strictly protects its core commands. If you accidentally define a task named `build`, `dev`, `run`, `init`, or `toolchain`, Craft will silently ignore your custom definition, ensuring the core CLI remains functional.

@@ -140,7 +140,7 @@ minify:
 
 # --- TASK RUNNER (Custom Commands) ---
 # Learn more: %[1]s#task-runner
-# Define custom macros and tasks here. Run them using 'craft <command>'.
+# Define custom macros and tasks here. Run them using 'craft run <command>'.
 commands:
   # Define custom variables here to use in tasks via {VAR_NAME}
   envs:
@@ -208,4 +208,71 @@ func getSystemGoVersion() string {
 		return "1.22.1"
 	}
 	return ver
+}
+
+// ExecuteInitFixProcess analyzes the existing configuration and appends missing sections.
+func ExecuteInitFixProcess() error {
+	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Configuration Fixer"))
+	
+	if !ConfigExists() {
+		pterm.Error.Printf("No %s found. Run 'craft init' to generate a new one.\n", ConfigFileName)
+		return fmt.Errorf("config not found")
+	}
+
+	contentBytes, err := os.ReadFile(ConfigFileName)
+	if err != nil {
+		pterm.Error.Printf("Failed to read %s: %v\n", ConfigFileName, err)
+		return err
+	}
+	
+	content := string(contentBytes)
+	
+	hasCommands := strings.Contains(content, "commands:")
+	
+	if hasCommands {
+		pterm.Success.Printf("Configuration %s is already up-to-date and contains 'commands:' section.\n", ConfigFileName)
+		return nil
+	}
+	
+	pterm.Info.Printf("Missing 'commands:' section detected.\n")
+	
+	result, err := pterm.DefaultInteractiveConfirm.Show("Would you like to scaffold the Custom Commands block?")
+	if err != nil || !result {
+		pterm.Info.Println("Skipped adding 'commands:' section.")
+		return nil
+	}
+	
+	pterm.Info.Printf("Appending...\n")
+	
+	commandsTemplate := `
+
+# --- TASK RUNNER (Custom Commands) ---
+# Learn more: https://craft.trymagic.xyz#task-runner
+# Define custom macros and tasks here. Run them using 'craft run <command>'.
+commands:
+  # Define custom variables here to use in tasks via {VAR_NAME}
+  envs:
+    # EX_VAR: "example_value"
+  
+  # Example Task:
+  # setup:
+  #   - "go get ./..."
+  #   - "echo Setup done on {OS}/{ARCH}!"
+`
+	
+	// Append safely to the end of file
+	f, err := os.OpenFile(ConfigFileName, os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		pterm.Error.Printf("Failed to open %s for appending: %v\n", ConfigFileName, err)
+		return err
+	}
+	defer f.Close()
+	
+	if _, err := f.WriteString(commandsTemplate); err != nil {
+		pterm.Error.Printf("Failed to write to %s: %v\n", ConfigFileName, err)
+		return err
+	}
+	
+	pterm.Success.Printf("Successfully updated %s with 'commands:' structure.\n", ConfigFileName)
+	return nil
 }

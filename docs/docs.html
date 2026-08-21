@@ -17,6 +17,14 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-go.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-json.min.js"></script>
   
+  <!-- Mermaid.js for Diagrams -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      mermaid.initialize({ startOnLoad: false, theme: 'dark' });
+    });
+  </script>
+  
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -708,6 +716,26 @@
                 });
                 Prism.highlightAllUnder(document.getElementById('markdown-content'));
               }
+              
+              // Render Mermaid Diagrams
+              this.$nextTick(async () => {
+                if (window.mermaid) {
+                  const mermaidBlocks = document.querySelectorAll('#markdown-content pre code.language-mermaid');
+                  if (mermaidBlocks.length > 0) {
+                    mermaidBlocks.forEach((block) => {
+                      const container = document.createElement('div');
+                      container.className = 'mermaid flex justify-center my-8 p-4 bg-black/40 rounded-lg border border-border overflow-x-auto';
+                      container.textContent = block.textContent;
+                      block.parentElement.replaceWith(container);
+                    });
+                    try {
+                      await mermaid.run({ querySelector: '.mermaid' });
+                    } catch (err) {
+                      console.error("Mermaid parsing error:", err);
+                    }
+                  }
+                }
+              });
               
               // Scroll to highlight query
               if (highlightQuery) {
