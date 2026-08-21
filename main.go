@@ -50,6 +50,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Craft version
 var CraftAppVersion = "1.0.1-beta" // Default version, can be overridden via LDFLAGS
 
 var (
