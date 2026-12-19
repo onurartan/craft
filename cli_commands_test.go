@@ -17,7 +17,7 @@ func TestRegisterCLICommands(t *testing.T) {
 
 	// Verify that groups are registered
 	groups := mockRoot.Groups()
-	expectedGroups := []string{"core", "go", "diag", "custom"}
+	expectedGroups := []string{"core", "go", "diag"}
 	for _, expectedGrp := range expectedGroups {
 		found := false
 		for _, grp := range groups {
@@ -40,6 +40,8 @@ func TestRegisterCLICommands(t *testing.T) {
 		"sync":      "core",
 		"build":     "core",
 		"run":       "core",
+		"task":      "core",
+		"global":    "core",
 		"irun":      "core",
 		"dev":       "core",
 		"install":   "core",
@@ -48,10 +50,12 @@ func TestRegisterCLICommands(t *testing.T) {
 		"vet":       "go",
 		"test":      "go",
 		"gen":       "go",
+		"go":        "go",
 		"clean":     "diag",
 		"check":     "diag",
 		"doctor":    "diag",
 		"toolchain": "core",
+		"version":   "core",
 	}
 
 	registeredCmds := mockRoot.Commands()
@@ -71,6 +75,9 @@ func TestRegisterCLICommands(t *testing.T) {
 
 		if foundCmd.GroupID != expectedGroup {
 			t.Errorf("Command %q expected GroupID %q, got %q", cmdName, expectedGroup, foundCmd.GroupID)
+		}
+		if cmdName == "task" && !foundCmd.HasAlias("t") {
+			t.Errorf("Expected 'task' command to have alias 't'")
 		}
 	}
 }

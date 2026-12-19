@@ -1,86 +1,180 @@
-# Command Line Interface (CLI) Reference
+# CLI Reference
 
-Craft uses `cobra` to provide a robust, self-documenting CLI. This reference covers all available commands and their flags in deep detail.
+Every Craft command respects your project's pinned `.craft.yaml` toolchain, honors `NO_COLOR`, and exits with a non-zero status on failure.
+
+---
+
+## Command Overview
+
+| Command | Alias | Purpose |
+| :--- | :--- | :--- |
+| `craft build` | — | Compile configured targets (accepts native `go build` flags) |
+| `craft run` | — | Build and run the project binary (or `--script <file.go>`) |
+| `craft task` | `craft t` | Run a custom task from `.craft.yaml` (local or global via `-g`) |
+| `craft global` | — | Manage globally registered projects (`add`, `ls`, `rm`, `prune`) |
+| `craft dev` | — | Watch files and hot-reload on changes |
+| `craft irun` | — | Execute the previously compiled host binary immediately |
+| `craft install` | `craft i` | Install local binaries (with `.craft.yaml` flags) or remote Go tools |
+| `craft add` / `remove` / `sync` | — | Manage Go module dependencies with registry aliases |
+| `craft go` | — | Passthrough to any native `go` command with pinned toolchain |
+| `craft tidy` / `fmt` / `vet` / `test` / `gen` | — | Forward to standard Go subcommands with pinned toolchain |
+| `craft toolchain` | — | Install, list, switch, remove, and clean isolated Go versions |
+| `craft check` | — | Run `fmt`, `vet`, and `test` sequentially |
+| `craft clean` | — | Remove build outputs, temporary dev binaries, and caches |
+| `craft doctor` | — | Inspect Go toolchain, `go.mod`/`go.work`, and environment health |
+| `craft init` / `create` | — | Adopt an existing Go project or scaffold a new one |
+| `craft version` | `-v`, `--version` | Print Craft's version |
+
+---
 
 ## Core Build & Execution Commands
 
-### `craft build`
-Compiles your project based on the declarative rules in `.craft.yaml` and any CLI flag overrides.
+### `craft build [entry] [flags...] [-- go-build-flags...]`
+Compiles the project using `.craft.yaml`, optional profiles, and CLI overrides.
 
-**Flags:**
-* `-n, --name <string>`: Override the binary name defined in YAML.
-* `-v, --version <string>`: Override the injected application version (default "1.0.0").
-* `-e, --entry <string>`: Override the main package path (default ".").
-* `-o, --out <string>`: Override the output directory (default "bin").
-* `--ver-pkg <string>`: Explicitly set the variable path for `LDFLAGS` version injection (e.g. `main.AppVersion`).
-* `--all`: Cross-compile for all common platforms concurrently. Ignores YAML `platforms`.
-* `-p, --platform <strings>`: Specify custom target platforms (e.g. `linux/arm64`).
-* `--strip`: Strip DWARF debug symbols to minimize binary size (default true).
-* `--exact-name`: Omit OS/Arch suffixes from the final binary name (e.g., outputs `app` instead of `app-linux-amd64`).
-* `-P, --profile <string>`: Execute a specific build profile defined in your `craft.yaml` (e.g., `release`, `npm`).
-* `--no-auto-install`: Disables Craft's magical auto-installation of missing Go dependencies during build.
+Accepts all native `go build` flags directly (`-buildvcs=false`, `-race`, `-msan`, `-asan`, `-gcflags`, `-ldflags`, `-asmflags`, `-buildmode`, `-cover`, `-covermode`, `-coverpkg`, `-mod`, `-modfile`, `-overlay`, `-pgo`, `-pkgdir`, `-tags`, `-toolexec`, `-trimpath`, `-a`, `-x`, `-work`, `-json`, `-linkshared`, `-modcacherw`, `-C`).
 
-### `craft run [--script] [file.go]`
-Compiles the application specifically for your current host machine (`current` platform) into a temporary path, and executes it immediately.
-If you provide the `--script` flag followed by a `.go` file (e.g., `craft run --script script.go`), Craft bypasses standard compilation and treats the file as an **Inline Script**, running it securely in isolation.
+Single-letter Go flags that overlap with Craft shorthands (`-v`, `-n`, `-p`, `-o`) can be passed after `--`:
 
-### `craft irun`
-"Immediate Run". Skips the compilation phase entirely and attempts to locate and execute the previously compiled binary for your host architecture from the `output_dir`. Fails if the binary is missing or corrupted.
+```bash
+craft build -buildvcs=false -gcflags="-N -l"
+craft build ./cmd/api -- -v -p 4
+craft build -P release
+```
 
-### `craft dev`
-Starts the Hot-Reload watcher. Craft monitors `.go`, `.html`, `.env` and other configured extensions, compiling to a secure temporary directory and automatically restarting your server upon saves.
+**Craft Flags:**
+- `-n, --name <string>`: Override binary name.
+- `-v, --version <string>`: Override injected version string.
+- `-e, --entry <string>`: Override main package path (default `.`).
+- `-o, --out <string>`: Override output directory (default `bin`).
+- `--ver-pkg <string>`: Variable path for `-ldflags -X` version injection (e.g. `main.AppVersion`).
+- `--all`: Cross-compile concurrently for Linux, Windows, and macOS (AMD64/ARM64).
+- `-p, --platform <strings>`: Target specific `os/arch` pairs (e.g. `linux/arm64,windows/amd64`).
+- `--strip`: Strip debug symbols (`-s -w`, default `true`).
+- `--exact-name`: Omit OS/Arch suffixes from output filenames.
+- `-P, --profile <string>`: Apply a build profile from `.craft.yaml`.
+- `--no-auto-install`: Disable automatic `go mod tidy` retry on missing modules.
+- `--verbose`: Print raw Go compiler output instead of formatted diagnostics.
 
-## Package & Project Management
+---
+
+### `craft run [go-build-flags...] [-- app-args...]`
+Compiles the project for the current host and executes it immediately. Status output (`Building`, `Finished`, `Running`) is written to `stderr`, leaving `stdout` untouched.
+
+- **Artifact isolation:** Reuses `./bin/<name>` when effective Go build flags match `craft build`. When run-specific flags differ (such as `-race` or `-gcflags`), writes to `./.craft/bin/<name>` so production binaries in `./bin/` are never overwritten.
+- **Forwarding arguments:** Use `--` to pass arguments verbatim to your binary (e.g. `craft run -- --port 8080`, `craft run -race -- migrate`).
+- **Removed task syntax:** If the first argument (not after `--`) matches a task under `commands:`, Craft exits non-zero with a pointer to `craft task <name>` (`craft t <name>`).
+- **Inline scripts:** Pass `--script <file.go> [args...]` to run a standalone Go file in an isolated cached module.
+
+```bash
+craft run
+craft run -race -- --port 8080
+craft run --script example/script.go --count=5
+```
+
+---
+
+### `craft task [-g|--project <name>] [--path <path>] [name] [args...]` (alias: `craft t`)
+Executes custom tasks declared under `commands:` in `.craft.yaml`.
+
+- `craft task` / `craft t`: Lists available tasks.
+- `craft task <name> [args...]`: Runs the matching task (including nested groups like `craft t migrate db --force`) and forwards all subsequent arguments and flags verbatim to `{ARGS}`. Never falls back to building the project.
+- `-g, --project <name>`: Runs a task from a globally registered project (works from any directory, even without a local `.craft.yaml`). Executes in the target project root and sets `CRAFT_CALLER_DIR` / `{CALLER_DIR}` to your current directory.
+- `--path <path>`: Selects a specific registered directory when multiple global projects share a name (required in non-TTY / CI environments).
+
+```bash
+craft task
+craft t migrate db --force
+craft t -g craft mdview README.md
+craft t -g craft --path /home/user/work/craft mdview README.md
+```
+
+---
+
+### `craft global <add|ls|rm|prune>`
+Manages globally registered Craft projects stored in `~/.craft/projects.yaml`.
+
+- `craft global add [name] [--force]`: Registers the current directory (must contain `.craft.yaml`). Defaults to `.craft.yaml`'s `name:` field or the directory basename. Same path + same name is idempotent; same path + different name requires `--force`; duplicate names across different paths are allowed.
+- `craft global ls [name]`: Lists all registered projects with `ok`/`missing` status, or lists tasks grouped by path for all projects matching `<name>`.
+- `craft global rm [name] [--path <path>]`: Removes a registry entry without touching project files on disk. Opens an interactive picker in TTYs if multiple projects share `<name>`.
+- `craft global prune`: Removes all entries whose directory or `.craft.yaml` no longer exists.
+
+---
+
+### `craft irun [args...]`
+Skips compilation and runs the previously compiled host binary from `output_dir`. Forwards all arguments and flags to the binary.
+
+```bash
+craft irun --port 8080
+```
+
+---
+
+### `craft dev [go-build-flags...] [-- app-args...]`
+Starts the hot-reload watcher. Monitors configured extensions and newly created subdirectories, executes `pre_build`/`post_build` hooks, compiles to a temporary binary, and restarts the process on saves.
+
+```bash
+craft dev
+craft dev -race -- --port 8080
+```
+
+---
+
+## Project & Dependency Management
 
 ### `craft create`
-Starts an interactive terminal wizard (powered by `pterm`). It allows you to bootstrap entirely new projects using embedded templates like Fiber/Gin REST APIs, Cobra CLIs, or Blank boilerplates.
+Interactive scaffolding wizard for new Fiber API, Gin API, or Cobra CLI projects.
 
-### `craft init [name]`
-Adopts an existing Go codebase into Craft. It scans your `go.mod` and directory structure to automatically generate a tailored `.craft.yaml`.
+### `craft init [name|fix]`
+- `craft init [name]`: Inspects `go.mod` and project layout to generate `.craft.yaml` and `.version`.
+- `craft init fix`: Appends a missing `commands:` section to an existing `.craft.yaml`.
 
-### `craft add [packages...]`
-A smart wrapper around `go get`. Adds Go packages and seamlessly updates dependencies. Supports Registry Aliases (e.g., `gh:` for `github.com/`, `x:` for `golang.org/x/`).
+### `craft add [flags...] <packages...>`
+Wraps `go get` + `go mod tidy` with registry aliases (`gh:`, `gl:`, `bb:`, `x:`, `in:`) while forwarding native Go flags (`-u`, `-t`, `-v`).
 
-### `craft remove [packages...]`
-Removes specific Go packages from your project and cleans up your `go.mod` and `go.sum`. Registry Aliases are fully supported here as well (e.g., `craft remove gh:pterm/pterm`).
+### `craft remove <packages...>`
+Removes dependencies (`go get pkg@none` + `go mod tidy`) with registry alias support.
 
 ### `craft sync`
-Synchronizes, downloads, and verifies all project dependencies (similar to `uv sync`). Ensures your module cache exactly matches your `go.mod`.
+Runs `go mod tidy`, `go mod download`, and `go mod verify`, then prints a summary of added, removed, and updated modules.
+
+### `craft install [flags...] [packages...]` (alias: `craft i`)
+- **Local installs** (`craft install`, `craft install .`, `craft install ./cmd/api`): Applies `.craft.yaml` build settings (`strip_debug`, `trimpath`, `version_pkg`, `tags`, `build_flags`, `cgo_enabled`) merged with CLI flags and supports `auto_install` retry. Outside a Craft project, behaves identically to `go install`.
+- **Remote installs** (`craft install gh:air-verse/air`, `craft install golang.org/x/tools/gopls@v0.16.0`): Expands registry aliases, appends `@latest` only to versionless remote module paths, and never leaks local `.craft.yaml` flags into third-party tools.
+
+---
 
 ## Diagnostics & Maintenance
 
-### `craft clean`
-Removes the `output_dir` (e.g., `bin/`) and purges any local artifacts.
-
-**Flags:**
-* `--go-cache`: Forces a deep purge of the global Go build cache (`go clean -cache`).
-* `--all`: Purges all `craft-dev-*` temporary compilation directories globally across your operating system.
+### `craft doctor`
+Prints a version and environment diagnostic matrix to `stderr`: system `go`, pinned Craft toolchain status/path, `go.mod` and `go.work` / `GOWORK` versions, effective `GOTOOLCHAIN`, `GOROOT`, `GOPATH`, and Linux inotify limits. Flags mismatches (such as `go.mod` requiring a newer Go version than `.craft.yaml` pins or `GOPATH == GOROOT`) and includes a `GODEBUG=toolchaintrace=1` tracing hint.
 
 ### `craft check`
-Your local CI/CD pre-flight check. It sequentially runs `go fmt`, `go vet`, and `go test`. If any step fails, it halts immediately, preventing you from committing broken code.
+Runs `craft fmt`, `craft vet`, and `craft test` sequentially and exits non-zero if any step fails.
 
-### `craft doctor`
-Validates your environment health. It checks the Go toolchain version, system paths, and ensures the `craft` binary permissions are correctly set.
+### `craft clean [--go-cache] [--all]`
+Removes `output_dir`, downloaded toolchain archive caches, and project `craft-dev-*` temporary binaries.
+- `--go-cache`: Also runs `go clean -cache`.
+- `--all`: Removes all `craft-dev-*` temporary binaries across all projects.
 
-## Go Toolchain Wrappers
+---
 
-Craft passes these commands directly to the underlying Go compiler with optimized defaults.
+## Go Toolchain Wrappers & Version Manager
 
-* `craft tidy`: Runs `go mod tidy` to synchronize module dependencies.
-* `craft fmt`: Runs `go fmt ./...` across the entire project.
-* `craft vet`: Runs `go vet ./...` for static analysis.
-* `craft test [args...]`: Runs `go test ./...` and accepts standard Go test flags.
-* `craft gen`: Runs `go generate ./...` for code generation tasks.
-* `craft install`: Compiles and installs the binary to your global `GOBIN` (`~/go/bin`).
+### Native Wrappers
+All wrappers run through the project's pinned toolchain (`GOTOOLCHAIN=local`) and forward native Go flags:
+- `craft go [args...]`: Passthrough to any native `go` command (`env`, `mod`, `work`, `list`, `doc`, `tool`, `fix`, `run`, etc.).
+- `craft tidy [flags...]`: Runs `go mod tidy`.
+- `craft fmt [packages/flags...]`: Runs `go fmt` (defaults to `./...`).
+- `craft vet [packages/flags...]`: Runs `go vet` (defaults to `./...`).
+- `craft test [packages/flags...]`: Runs `go test` (defaults to `./...`; streams live when `-v`, `-json`, or `-bench` is passed).
+- `craft gen [packages/flags...]`: Runs `go generate` (defaults to `./...`).
 
-## Toolchain Management
-
-Craft acts as a built-in Go version manager, securely downloading and isolating exact Go compiler versions in `~/.craft/toolchains`.
-
-* `craft toolchain install <version>`: Downloads and extracts a specific Go compiler version. Use `--no-cache` to bypass cached archives.
-* `craft toolchain use <version>`: Configures the current `.craft.yaml` to strictly use a specific Go compiler.
-* `craft toolchain list`: Lists all downloaded Go toolchains and highlights the active one.
-  * `--remote`: Browse a scrollable list of available releases from go.dev.
-  * `--select-mode`: Open an interactive TUI to select and install a release.
-* `craft toolchain remove <version>`: Deletes a specific toolchain from your machine.
-* `craft toolchain clean`: Purges downloaded `.tar.gz` and `.zip` archives from `~/.craft/cache/archives` to free up disk space.
+### `craft toolchain`
+Manages isolated Go compilers under `~/.craft/toolchains`:
+- `craft toolchain`: Displays the active toolchain summary and quick commands.
+- `craft toolchain install <version> [--remote] [--no-cache]`: Downloads, verifies SHA-256 against official `go.dev` metadata, verifies `go version`, and installs `<version>` atomically. Requires a full patch version (e.g. `1.25.0`).
+- `craft toolchain use <version>`: Pins `toolchain` in `.craft.yaml` (downloading if needed).
+- `craft toolchain list [--remote] [--select-mode]`: Lists local toolchains with disk sizes, or browses `go.dev` releases interactively.
+- `craft toolchain remove <version>`: Removes an installed toolchain directory.
+- `craft toolchain clean [version]`: Clears cached `.tar.gz`/`.zip` archives from `~/.craft/cache/archives`.

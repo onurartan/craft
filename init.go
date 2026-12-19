@@ -6,7 +6,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,7 +20,7 @@ func ExecuteInitProcess(args []string) error {
 		return nil
 	}
 
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Project Discovery & Analysis"))
+	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Init"))
 
 	// DISCOVERY
 	projectName := resolveProjectName(args)
@@ -31,11 +30,11 @@ func ExecuteInitProcess(args []string) error {
 
 	// PRESENTATION
 	pterm.DefaultTable.WithData([][]string{
-		{pterm.FgDarkGray.Sprint("ANALYZED FIELD"), pterm.FgDarkGray.Sprint("RESOLVED VALUE"), pterm.FgDarkGray.Sprint("SOURCE")},
-		{pterm.FgWhite.Sprint("Project Identity"), pterm.FgLightCyan.Sprint(projectName), pterm.FgDarkGray.Sprint("go.mod/dir")},
-		{pterm.FgWhite.Sprint("Execution Entry"), pterm.FgLightCyan.Sprint(entryPoint), pterm.FgDarkGray.Sprint("filesystem")},
-		{pterm.FgWhite.Sprint("Host Platform"), pterm.FgLightMagenta.Sprintf("%s/%s", hostOS, hostArch), pterm.FgDarkGray.Sprint("runtime")},
-		{pterm.FgWhite.Sprint("Output Target"), pterm.FgLightGreen.Sprint(DefaultDistDir), pterm.FgDarkGray.Sprint("default")},
+		{pterm.FgDarkGray.Sprint("FIELD"), pterm.FgDarkGray.Sprint("VALUE"), pterm.FgDarkGray.Sprint("SOURCE")},
+		{pterm.FgWhite.Sprint("Project"), pterm.FgLightCyan.Sprint(projectName), pterm.FgDarkGray.Sprint("go.mod/dir")},
+		{pterm.FgWhite.Sprint("Entry"), pterm.FgLightCyan.Sprint(entryPoint), pterm.FgDarkGray.Sprint("filesystem")},
+		{pterm.FgWhite.Sprint("Platform"), pterm.FgLightMagenta.Sprintf("%s/%s", hostOS, hostArch), pterm.FgDarkGray.Sprint("runtime")},
+		{pterm.FgWhite.Sprint("Output"), pterm.FgLightGreen.Sprint(DefaultDistDir), pterm.FgDarkGray.Sprint("default")},
 	}).WithHasHeader().WithSeparator("   ").Render()
 
 	if err := GenerateDefaultConfig(ConfigFileName, projectName); err != nil {
@@ -50,18 +49,18 @@ func ExecuteInitProcess(args []string) error {
 	}
 
 	pterm.Println()
-	pterm.Success.Printf("Generated optimized configuration: %s\n", pterm.FgMagenta.Sprint(ConfigFileName))
+	pterm.Success.Printf("Created %s\n", pterm.FgMagenta.Sprint(ConfigFileName))
 
 	pterm.Info.Println("Next steps:")
 	pterm.Printf("  1. Review %s to verify your entry point.\n", pterm.FgCyan.Sprint(ConfigFileName))
-	pterm.Printf("  2. Run %s to start rapid development.\n", pterm.FgGreen.Sprint("craft dev"))
+	pterm.Printf("  2. Run %s to start development mode.\n", pterm.FgGreen.Sprint("craft dev"))
 
 	return nil
 }
 
 // GenerateDefaultConfig generates and writes the default .craft.yaml file.
 func GenerateDefaultConfig(path string, projectName string) error {
-	entryPoint := resolveEntryPoint()
+	entryPoint := resolveEntryPointIn(filepath.Dir(path))
 	sysGoVer := getSystemGoVersion()
 	smartConfig := fmt.Sprintf(`# Craft Build Utility Configuration
 # Github: https://github.com/onurartan/craft
@@ -110,6 +109,7 @@ trimpath: true # Remove host absolute paths for privacy and reproducible builds
 cgo_enabled: false # Enable C-language interoperability
 race: false # Enable data race detector (adds runtime overhead)
 tags: [] # Custom Go build tags (e.g., ["pro", "dev"])
+build_flags: [] # Extra native 'go build' flags (e.g., ["-buildvcs=false", "-gcflags=-N -l"])
 
 # --- DEVELOPMENT & HOT-RELOAD ---
 # Learn more: %[1]s#hot-reload-engine
@@ -120,9 +120,8 @@ dev:
     exclude_dirs: ["bin", "tmp", "vendor", "node_modules", ".git", "assets", "testdata"] # Ignored directories
     exclude_files: [".craft.yaml", ".version"] # Specific files to ignore
 
-# --- MAGIC FEATURES ---
-# Learn more: %[1]s#magic-features
-auto_install: true # Auto-resolves and installs missing modules during build/run
+# --- DEPENDENCIES & ASSETS ---
+auto_install: true # Automatically resolve missing modules during build/run
 
 minify:
   enabled: false # If true, Craft will compress assets (HTML/CSS/JS) before embedding
@@ -140,7 +139,7 @@ minify:
 
 # --- TASK RUNNER (Custom Commands) ---
 # Learn more: %[1]s#task-runner
-# Define custom macros and tasks here. Run them using 'craft run <command>'.
+# Define custom tasks here. Run them using 'craft task <name>' (or 'craft t <name>').
 commands:
   # Define custom variables here to use in tasks via {VAR_NAME}
   envs:
@@ -161,32 +160,32 @@ func resolveProjectName(args []string) string {
 		return args[0]
 	}
 
-	if modData, err := os.ReadFile("go.mod"); err == nil {
-		lines := strings.Split(string(modData), "\n")
-		if len(lines) > 0 && strings.HasPrefix(lines[0], "module ") {
-			fullModName := strings.TrimSpace(strings.TrimPrefix(lines[0], "module "))
-			parts := strings.Split(fullModName, "/")
-			return parts[len(parts)-1]
-		}
+	if fullModName := currentModulePath(); fullModName != "" {
+		parts := strings.Split(fullModName, "/")
+		return parts[len(parts)-1]
 	}
 
 	dir, _ := os.Getwd()
 	return filepath.Base(dir)
 }
 
-// resolveEntryPoint scans for root main.go or standard cmd/ layout.
+// resolveEntryPoint scans for root main.go or standard cmd/ layout in the current directory.
 func resolveEntryPoint() string {
-	if _, err := os.Stat("main.go"); err == nil {
+	return resolveEntryPointIn(".")
+}
+
+func resolveEntryPointIn(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, "main.go")); err == nil {
 		return "."
 	}
 
-	entries, err := os.ReadDir("cmd")
+	entries, err := os.ReadDir(filepath.Join(dir, "cmd"))
 	if err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
-				mainPath := filepath.Join("cmd", e.Name(), "main.go")
+				mainPath := filepath.Join(dir, "cmd", e.Name(), "main.go")
 				if _, err := os.Stat(mainPath); err == nil {
-					return filepath.ToSlash(filepath.Join("cmd", e.Name()))
+					return "./" + filepath.ToSlash(filepath.Join("cmd", e.Name()))
 				}
 			}
 		}
@@ -195,27 +194,23 @@ func resolveEntryPoint() string {
 	return "."
 }
 
-// getSystemGoVersion detects the local go version for the init template.
+// getSystemGoVersion detects the local go version for the init template using
+// the isolated GOTOOLCHAIN=local probe so workspace go.mod files never trigger downloads.
 func getSystemGoVersion() string {
-	cmd := exec.Command("go", "env", "GOVERSION")
-	out, err := cmd.Output()
-	if err != nil {
-		return "1.22.1"
-	}
-	ver := strings.TrimSpace(string(out))
-	ver = strings.TrimPrefix(ver, "go")
+	_, sysVer, _ := detectSystemGo()
+	ver := strings.TrimPrefix(stripGoExperiment(sysVer), "go")
 	if ver == "" {
-		return "1.22.1"
+		return "1.25.0"
 	}
 	return ver
 }
 
 // ExecuteInitFixProcess analyzes the existing configuration and appends missing sections.
 func ExecuteInitFixProcess() error {
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Configuration Fixer"))
-	
+	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Fix Configuration"))
+
 	if !ConfigExists() {
-		pterm.Error.Printf("No %s found. Run 'craft init' to generate a new one.\n", ConfigFileName)
+		pterm.Error.Printf("No %s found. Run 'craft init' to create one.\n", ConfigFileName)
 		return fmt.Errorf("config not found")
 	}
 
@@ -224,42 +219,46 @@ func ExecuteInitFixProcess() error {
 		pterm.Error.Printf("Failed to read %s: %v\n", ConfigFileName, err)
 		return err
 	}
-	
+
 	content := string(contentBytes)
-	
-	hasCommands := strings.Contains(content, "commands:")
-	
+
+	hasCommands := false
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, "commands:") {
+			hasCommands = true
+			break
+		}
+	}
+
 	if hasCommands {
-		pterm.Success.Printf("Configuration %s is already up-to-date and contains 'commands:' section.\n", ConfigFileName)
+		pterm.Success.Printf("%s already contains a 'commands:' section.\n", ConfigFileName)
 		return nil
 	}
-	
-	pterm.Info.Printf("Missing 'commands:' section detected.\n")
-	
-	result, err := pterm.DefaultInteractiveConfirm.Show("Would you like to scaffold the Custom Commands block?")
+
+	pterm.Info.Printf("Missing 'commands:' section in %s.\n", ConfigFileName)
+
+	result, err := pterm.DefaultInteractiveConfirm.Show("Add a 'commands:' section to " + ConfigFileName + "?")
 	if err != nil || !result {
 		pterm.Info.Println("Skipped adding 'commands:' section.")
 		return nil
 	}
-	
-	pterm.Info.Printf("Appending...\n")
-	
-	commandsTemplate := `
+
+	commandsTemplate := fmt.Sprintf(`
 
 # --- TASK RUNNER (Custom Commands) ---
-# Learn more: https://craft.trymagic.xyz#task-runner
-# Define custom macros and tasks here. Run them using 'craft run <command>'.
+# Learn more: %s#core-features/task-runner
+# Define custom tasks here. Run them using 'craft task <name>' (or 'craft t <name>').
 commands:
   # Define custom variables here to use in tasks via {VAR_NAME}
   envs:
     # EX_VAR: "example_value"
-  
+
   # Example Task:
   # setup:
   #   - "go get ./..."
   #   - "echo Setup done on {OS}/{ARCH}!"
-`
-	
+`, CraftDocsURL)
+
 	// Append safely to the end of file
 	f, err := os.OpenFile(ConfigFileName, os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
@@ -267,12 +266,12 @@ commands:
 		return err
 	}
 	defer f.Close()
-	
+
 	if _, err := f.WriteString(commandsTemplate); err != nil {
 		pterm.Error.Printf("Failed to write to %s: %v\n", ConfigFileName, err)
 		return err
 	}
-	
-	pterm.Success.Printf("Successfully updated %s with 'commands:' structure.\n", ConfigFileName)
+
+	pterm.Success.Printf("Added 'commands:' section to %s.\n", ConfigFileName)
 	return nil
 }

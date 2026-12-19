@@ -1,193 +1,202 @@
-# Task Runner (Custom Commands Engine)
+# Task Runner & Global Tasks
 
-Craft is far more than just a Go compilation tool; it includes a fully-featured, cross-platform **Task Runner** directly embedded within its engine. By defining tasks in your `.craft.yaml`, you can orchestrate your entire software development lifecycle—from code generation and frontend asset building, to database migrations and deployment—without relying on external tools like `Make`, `npm scripts`, or `Just`.
+Craft includes a cross-platform task runner configured under `commands:` in `.craft.yaml`. Tasks replace ad-hoc Makefiles and shell scripts with a consistent syntax across Linux, macOS, and Windows — and can be invoked locally or from any directory via `craft global`.
 
 ---
 
-## 1. Defining Custom Tasks
+## 1. Defining Tasks
 
-You define your custom tasks under the `commands` block in your `.craft.yaml` file. Craft reads this block dynamically and registers each top-level key as a native CLI subcommand.
-
-### The Anatomy of a Task
-
-Tasks can be as simple as a single string, or as complex as nested, OS-specific arrays.
+Declare tasks under `commands:` in `.craft.yaml`. Craft supports four task shapes:
 
 ```yaml
 commands:
-  # 1. Simple Command
-  # Easily execute a single shell instruction.
-  seed: "go run ./cmd/db/seeder.go"
+  # 1. Single shell command
+  seed: "go run ./cmd/seed"
 
-  # 2. Sequential Command Arrays
-  # If any command fails (non-zero exit), the sequence aborts immediately.
-  format:
-    - "echo 'Running Go formatter...'"
+  # 2. Sequential steps (aborts immediately on first non-zero exit)
+  ci:
     - "go fmt ./..."
-    - "golangci-lint run"
+    - "go vet ./..."
+    - "go test -race ./..."
 
-  # 3. Cross-Platform OS-Specific Execution
-  # Avoid messy shell 'if' statements. Craft automatically selects the correct command for the host OS.
-  clean:
+  # 3. OS-specific command map (keys: windows, linux, darwin/macos, default)
+  purge:
     windows: "del /Q /S bin\\*"
-    macos: "rm -rf bin/*"
+    darwin: "rm -rf bin/*"
     linux: "rm -rf bin/*"
-    default: "echo 'Unsupported OS'"
+    default: "rm -rf bin/*"
+
+  # 4. Nested task groups
+  migrate:
+    db: "goose -dir ./migrations up {ARGS}"
+    status: "goose -dir ./migrations status"
 ```
 
 ---
 
-## 2. Command Composition (The `$` Operator)
+## 2. Running Tasks (`craft task` / `craft t`)
 
-To keep your configuration DRY (Don't Repeat Yourself), you can compose smaller, atomic commands into larger orchestrations. By prefixing a command string with `$`, Craft will dynamically resolve and inject the referenced command block.
+Use `craft task` or its short alias `craft t`:
+
+```bash
+# List all tasks defined in .craft.yaml
+craft task
+
+# Run a top-level task
+craft task seed
+craft t seed
+
+# Run a nested task and forward flags verbatim
+craft task migrate db --force
+craft t migrate db --force
+```
+
+### Separation from `craft run` and Built-in Commands
+- `craft task` **only** executes tasks declared under `commands:`. Unknown task names fail immediately with a non-zero exit code and never trigger a Go build.
+- `craft run` compiles and runs your Go binary. If you accidentally run `craft run <task-name>` where `<task-name>` matches an entry under `commands:`, Craft rejects it and points you to `craft task <name>` (`craft t <name>`). To pass an argument with that same name directly to your Go binary, escape it with `--` (`craft run -- migrate`).
+- All flags after the task name (e.g. `--force`, `--port 8080`, `-v`) are forwarded untouched to the task.
+
+---
+
+## 3. Task Composition (`$`)
+
+Prefix a step with `$` to reuse another task (including nested tasks with spaces). Circular or overly deep chains are rejected at depth 4.
 
 ```yaml
 commands:
-  # Atomic building blocks
   lint: "golangci-lint run ./..."
-  test: "go test -v ./..."
-  build-ui: "npm run build --prefix ./frontend"
+  test: "craft test -race ./..."
+  migrate:
+    db: "goose up"
 
-  # Composite Pipeline
-  ci-pipeline:
+  verify:
     - "$lint"
     - "$test"
-    - "$build-ui"
-    - "echo 'CI Pipeline completed successfully!'"
+    - "$migrate db"
 ```
-*Note: Craft resolves these references recursively, up to a safety depth of 4 to prevent infinite loops.*
 
 ---
 
-## 3. Environment Variables (`envs`)
+## 4. Environment Variables (`commands.envs`)
 
-Instead of fighting with differing shell syntaxes to set environment variables (`export` on bash vs `set` on Windows cmd), Craft allows you to declare global environment variables that are natively injected into the spawned OS process of *every* task.
+Declare shared task environment variables under `commands.envs`. They are injected into the OS environment of every task **and** exposed as `{VAR_NAME}` macros:
 
 ```yaml
 commands:
   envs:
     DB_USER: "admin"
-    DB_PASS: "supersecret"
     MIGRATE_DIR: "./db/migrations"
 
-  migrate:
-    # You can read these natively in the shell string using standard shell syntax...
-    linux: "echo Migrating $DB_USER... && goose -dir $MIGRATE_DIR up"
-    windows: "echo Migrating %DB_USER%... && goose.exe -dir %MIGRATE_DIR% up"
+  migrate: "goose -dir {MIGRATE_DIR} up --user $DB_USER"
 ```
 
 ---
 
-## 4. The Macro Engine
+## 5. Macros
 
-Craft provides a powerful Macro Engine. Macros are special placeholders formatted as `{MACRO_NAME}` that Craft securely resolves and interpolates into your strings *before* execution. Unlike shell variables, macros are 100% cross-platform.
+Craft expands `{MACRO}` placeholders before passing the command string to the host shell (`sh -c` on Unix, `cmd /C` on Windows). User variables in `commands.envs` take precedence over built-in macros.
 
-### Available System Macros
-- **`{OS}`**: The target operating system (`windows`, `linux`, `darwin`).
-- **`{ARCH}`**: The target system architecture (`amd64`, `arm64`).
-- **`{SRC_DIR}`**: The path to your main package (from `entry_point`).
-- **`{OUT_DIR}`**: The output directory for artifacts (from `output_dir`).
-- **`{APP_NAME}`**: The binary name of the project.
-- **`{WORKSPACE_ROOT}`**: The absolute path to the directory containing `.craft.yaml`.
-- **`{TIMESTAMP}`**: The current date/time in `YYYYMMDD_HHMM` format.
-- **`{GIT_COMMIT}`**: The short hash of the current git HEAD (e.g., `a1b2c3d`).
-- **`{ARGS}`**: Any extra arguments passed via the CLI. *(If you do not explicitly use `{ARGS}` in your string, Craft automatically appends them to the end of the command).*
-
-### The `{APP_BIN_PATH}` Auto-Build Macro
-
-When you want a task to execute your actual Go application, hardcoding the path (e.g., `./bin/app.exe`) is dangerous. Craft provides `{APP_BIN_PATH}` to resolve this dynamically.
-
-> [!IMPORTANT]
-> When Craft encounters the `{APP_BIN_PATH}` macro inside a command string, **it will silently and automatically trigger a compilation of your Go project** before executing the task. This guarantees you are always running the latest code!
-
-- `{APP_BIN_PATH}`: Compiles the project and returns the executable path.
-- `{APP_BIN_PATH:NOBUILD}`: Returns the path to the executable, but **skips** the compilation phase.
-
----
-
-## 5. Build Lifecycle Hooks
-
-Craft allows you to hook directly into the compilation pipeline. Using the `scripts` block, you can define tasks that execute automatically at specific stages of `craft build` or `craft run`.
-
-These hooks natively support all the features of the `commands` block (Macros, OS-specific targets, Arrays, and `$` Composition).
-
-```yaml
-scripts:
-  pre_build:
-    - "swag init --parseDependency"      # Auto-generate Swagger docs
-    - "npm run build --prefix ./web"     # Build React/Vue frontend
-  post_build:
-    - "echo 'Archiving release...'"
-    - "tar -czf {APP_NAME}_{OS}_{TIMESTAMP}.tar.gz {OUT_DIR}/"
-  pre_run:
-    - "echo 'Starting application stack...'"
-```
-
-### The Lifecycle Execution Flow:
-1. **Dependency Sync**: Craft automatically runs `go mod tidy` via the sandboxed toolchain.
-2. **`pre_build`**: All your pre-build scripts execute sequentially.
-3. **Compilation**: The Go compiler builds your binary.
-4. **Minification**: Craft's built-in minifier compresses your frontend assets.
-5. **`post_build`**: Your post-build scripts execute.
-6. *(If running `craft run`)* **`pre_run`**: Scripts execute just before the binary starts.
-
----
-
-## 6. Background Tasks in Watch Mode (`craft dev`)
-
-The true power of the Task Runner shines during local development. When you use `craft dev` for hot-reloading, **Craft intelligently triggers your hooks on every single reload cycle!**
-
-When a file change is detected:
-1. The previous server instance gracefully shuts down.
-2. The `pre_build` hook runs.
-3. The binary is recompiled to a temporary directory.
-4. The `post_build` hook runs.
-5. The new server instance boots up.
-
-### Real-World Example: TailwindCSS
-Traditionally, you would need to run `npx tailwindcss --watch` in a separate terminal. With Craft, you just add it to your `pre_build` hook:
-
-```yaml
-scripts:
-  pre_build:
-    - "npx tailwindcss -i ./src/input.css -o ./assets/output.css"
-```
-Now, whenever you save an HTML file, Craft will instantly compile your Tailwind CSS and restart your Go server in one seamless motion!
-
----
-
-## 7. Execution Syntax & Bypassing
-
-You execute your custom tasks from the terminal using the `craft run` command:
-
-```bash
-$ craft run setup
-$ craft run migrate db --force
-```
+| Macro | Value |
+| :--- | :--- |
+| `{OS}` | Host `runtime.GOOS` (`linux`, `darwin`, `windows`) |
+| `{ARCH}` | Host `runtime.GOARCH` (`amd64`, `arm64`, etc.) |
+| `{SRC_DIR}` | Project `entry_point` |
+| `{OUT_DIR}` | Project `output_dir` |
+| `{APP_NAME}` | Project `name` |
+| `{WORKSPACE_ROOT}` | Target project root directory (forward slashes) |
+| `{CALLER_DIR}` | Directory where the user invoked `craft task` (also exported as `CRAFT_CALLER_DIR`) |
+| `{TIMESTAMP}` | Current timestamp (`YYYYMMDD_HHMM`) |
+| `{GIT_COMMIT}` | Short `HEAD` commit hash from target project root (evaluated lazily only when present) |
+| `{ARGS}` | Arguments/flags passed after the task name, verbatim |
 
 > [!NOTE]
-> **Deprecation Notice**: In previous versions, you could run tasks directly (e.g. `craft setup`). This behavior is now deprecated to prevent namespace collisions with core CLI commands. Please use `craft run <task>` moving forward.
+> - For single-string tasks, if `{ARGS}` is omitted, CLI arguments are appended automatically to the end of the command.
+> - For composite step arrays, CLI arguments are passed only to steps that explicitly include `{ARGS}`.
+> - `{ARGS}` values are **never** auto-rewritten to absolute paths, keeping flags and URLs intact.
 
-### The Dual-Purpose of `craft run` (Smart Fallback)
+### `{APP_BIN_PATH}` Macro
+Resolves the project binary path cleanly across operating systems:
+- `{APP_BIN_PATH}` — Compiles the current target first, then substitutes the binary path.
+- `{APP_BIN_PATH:NOBUILD}` — Substitutes the binary path without triggering a build.
+- `{APP_BIN_PATH:linux/amd64}` or `{APP_BIN_PATH:NOBUILD:windows/amd64}` — Resolves a specific platform target.
 
-`craft run` is an intelligent command with a dual-purpose:
-1. **Task Execution**: It first checks if the provided argument matches a custom task defined in your `.craft.yaml`. If it does, it executes that macro.
-2. **Project Execution**: If no matching task is found, Craft automatically falls back to its core behavior—it seamlessly compiles your Go project and executes the binary, passing any arguments directly to your application.
+---
 
-For example, if `install` is **not** defined in your `.craft.yaml`, running `craft run install` will compile your project and run your new binary with the argument `install` (`./bin/your_app install`).
+## 6. Global Tasks (`craft global` & `craft task -g`)
 
-### The `--` Bypass Operator
+Register a Craft project once so you can run its tasks from **any directory** — even directories without a `.craft.yaml`. The target project's own `.craft.yaml` always remains the single source of truth; Craft never caches or duplicates task definitions.
 
-What happens if you want to pass an argument to your Go app that shares the exact same name as a custom task in your `.craft.yaml`? 
-
-Craft will prioritize executing the YAML task. To bypass the Task Runner completely and force Craft to pass the argument directly to your compiled Go application, use the `--` operator:
+### Registering and Managing Projects
 
 ```bash
-# Executes the custom task named "seed" defined in .craft.yaml
-$ craft run seed
+# Run from inside a Craft project directory (must contain .craft.yaml)
+craft global add                  # Uses .craft.yaml 'name:' or folder basename
+craft global add my-tools         # Register under an explicit alias
+craft global add my-tools --force # Rename an already registered directory
 
-# Compiles the project and passes the string "seed" directly to your Go binary, ignoring any tasks
-$ craft run -- seed
+# List all registered projects with ok/missing status
+craft global ls
+
+# Inspect tasks for all registered projects matching a name
+craft global ls my-tools
+
+# Unregister without touching files on disk
+craft global rm my-tools
+craft global rm --path /path/to/project
+
+# Remove all missing/deleted entries at once
+craft global prune
 ```
 
-### Core Protection
-Craft strictly protects its core commands. If you accidentally define a task named `build`, `dev`, `run`, `init`, or `toolchain`, Craft will silently ignore your custom definition, ensuring the core CLI remains functional.
+Registry metadata is stored in `~/.craft/projects.yaml` (versioned list schema, written atomically).
+
+### Executing Global Tasks
+
+Pass `-g` / `--project` (and optionally `--path`) **before** the task name:
+
+```bash
+# List tasks of a registered global project
+craft t -g my-tools
+
+# Run a task from any directory and forward arguments/flags verbatim
+craft task --project my-tools mdview README.md
+craft t -g my-tools mdview --md-view README.md --port 8080
+
+# Disambiguate when two registered projects share the same name
+craft t -g craft --path /home/user/work/craft docs
+```
+
+### Execution Context Guarantees
+When running `craft task -g <project> <task>`:
+1. **Working directory (`cmd.Dir`)** is always the **target project root** so relative scripts, virtualenvs (`uv`), and `.env` files resolve reliably.
+2. **`CRAFT_CALLER_DIR`** (and `{CALLER_DIR}`) is set to the directory from which you invoked Craft, allowing scripts to reference caller-relative files explicitly when needed.
+3. **Toolchain & Envs** come strictly from the **target project's** `.craft.yaml`, not the caller's directory.
+4. **Duplicate project names**:
+   - In an interactive terminal (TTY), Craft opens a keyboard picker (`↑`/`↓` or `j`/`k`, `Enter` to select, `Esc`/`Ctrl+C` to cancel) showing each project's path and `ok`/`missing` status.
+   - In non-TTY environments (pipes, CI, `< /dev/null`), Craft never hangs waiting for input; it prints all candidate paths and exits non-zero with a `--path` hint.
+
+---
+
+## 7. Build & Run Lifecycle Hooks (`scripts`)
+
+Hook tasks into `craft build`, `craft run`, `craft irun`, and `craft dev` using the `scripts:` block:
+
+```yaml
+scripts:
+  pre_build:
+    - "craft gen"
+  post_build:
+    - "echo 'Artifacts ready in {OUT_DIR}'"
+  pre_run:
+    - "echo 'Starting {APP_NAME}'"
+  post_run:
+    - "echo 'Stopped {APP_NAME}'"
+```
+
+**Execution order during `craft build`:**
+1. `pre_build`
+2. Asset minification (if `minify.enabled: true`)
+3. Compilation (with `auto_install` retry if enabled)
+4. `post_build` (runs only when all targets succeed)
+
+In `craft dev`, `pre_build` and `post_build` also run on every reload cycle.

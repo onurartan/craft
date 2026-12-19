@@ -1,39 +1,47 @@
-# Built-in Asset Minification
+# Asset Minification
 
-Modern web applications require minified HTML, CSS, JS, and JSON assets to improve load times and save bandwidth. 
+Craft embeds `tdewolff/minify/v2` to compress web assets during `craft build` and `craft run` without requiring Node.js or external bundlers.
 
-Traditionally, Go developers either ship raw, unoptimized templates or are forced to introduce heavy dependencies like `Node.js`, `Webpack`, or `esbuild` into their pure Go projects just to minify some CSS.
-
-**Craft eliminates this pain.** It includes a blazing-fast, natively compiled asset minifier built directly into the Go build engine.
+---
 
 ## Configuration
 
-Enable the minifier in your `.craft.yaml`:
+Enable minification in `.craft.yaml`:
 
 ```yaml
 minify:
   enabled: true
-  extensions: [".html", ".css", ".js", ".json", ".svg", ".tpl"]
-  dirs: ["web/templates", "public/assets"]
+  dirs: ["public", "web/templates"]
+  extensions: [".html", ".css", ".js", ".json", ".svg"]
 ```
+
+Supported MIME types by extension:
+- `.css` (`text/css`)
+- `.html`, `.htm`, `.tpl` (`text/html`)
+- `.js` (`application/javascript`)
+- `.json` (`application/json`)
+- `.svg` (`image/svg+xml`)
+
+---
 
 ## How It Works
 
-During `craft build`, the minifier process intercepts your designated `dirs`. 
-For every directory listed (e.g., `public`), Craft:
-1. Creates a mirrored output directory with the `_min` suffix (e.g., `public_min`).
-2. Recursively scans the directory for files matching your `extensions`.
-3. Compresses the matched files (stripping whitespace, optimizing SVGs, minifying JS/CSS logic) and places them in the `_min` directory.
-4. Raw files (like `.png` or `.woff2`) that don't match the extensions are simply copied over so directory integrity is preserved.
+Before compilation begins, for each configured directory (e.g. `public`):
+1. Craft cleans the path and creates a sibling mirror directory `<dir>_min` (e.g. `public_min`).
+2. Recursively traverses `dir` using `filepath.WalkDir`.
+3. Minifies files whose extensions match `minify.extensions` and reports total files minified and bytes saved.
+4. Copies non-matching assets (images, fonts, binary files) using streaming `io.Copy` so large files do not spike memory usage. If minifying an individual file fails, Craft logs the error and falls back to copying the original file.
 
-### Usage in Go
+---
 
-Once your files are minified into `public_min`, you simply point your Go file server or `//go:embed` directive to the optimized directory:
+## Embedding Minified Assets in Go
+
+Point `//go:embed` at the generated `_min` directory:
 
 ```go
 //go:embed public_min/*
-var content embed.FS
+var assets embed.FS
 ```
 
 > [!TIP]
-> The Craft Minifier uses the industry-leading `tdewolff/minify` engine under the hood, ensuring perfectly safe and highly compressed frontend assets without ever installing Node.js.
+> Add `*_min/` to `.gitignore` if you generate minified assets fresh during every build and CI release.

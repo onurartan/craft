@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="Craft — Declarative Go Build Tool &amp; Task Runner">
+  <defs>
+    <linearGradient id="bg-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#fafafa"/>
+      <stop offset="100%" stop-color="#f4f4f5"/>
+    </linearGradient>
+    <linearGradient id="accent-grad-light" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="48%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <radialGradient id="glow-light" cx="50%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.08"/>
+      <stop offset="55%" stop-color="#7c3aed" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#fafafa" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid-light" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#000000" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="1" y="1" width="1198" height="298" rx="18" fill="url(#bg-light)" stroke="#000000" stroke-opacity="0.10" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1198" height="298" rx="18" fill="url(#grid-light)"/>
+  <rect x="1" y="1" width="1198" height="298" rx="18" fill="url(#glow-light)"/>
+
+  <!-- Top Subtle Accent Line -->
+  <rect x="440" y="1" width="320" height="2.5" rx="1" fill="url(#accent-grad-light)" opacity="0.85"/>
+
+  <!-- Centered Wordmark + Version Pill -->
+  <g transform="translate(498, 62)">
+    <text x="0" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="50" font-weight="700" letter-spacing="-1.6" fill="#111113">Craft</text>
+    <rect x="134" y="14" width="68" height="26" rx="7" fill="#ffffff" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="168" y="31" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" fill="#52525b">v1.0.0</text>
+  </g>
+
+  <!-- Tagline -->
+  <text x="600" y="152" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="500" letter-spacing="-0.3" fill="url(#accent-grad-light)">
+    The Modern Build Engine &amp; Task Runner for Go
+  </text>
+
+  <!-- Feature Pills / Command Strip -->
+  <g transform="translate(215, 194)">
+    <rect x="0" y="0" width="770" height="52" rx="12" fill="#141416" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="385" y="31" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.5" fill="#a1a1aa">
+      <tspan fill="#38bdf8">$</tspan>
+      <tspan fill="#f4f4f5" font-weight="500"> craft build</tspan>
+      <tspan fill="#71717a">  ·  </tspan>
+      <tspan fill="#f4f4f5" font-weight="500">craft run</tspan>
+      <tspan fill="#71717a">  ·  </tspan>
+      <tspan fill="#f4f4f5" font-weight="500">craft dev</tspan>
+      <tspan fill="#71717a">  ·  </tspan>
+      <tspan fill="#f4f4f5" font-weight="500">craft task</tspan>
+      <tspan fill="#71717a">  ·  </tspan>
+      <tspan fill="#f4f4f5" font-weight="500">craft toolchain</tspan>
+    </text>
+  </g>
+</svg>

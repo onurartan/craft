@@ -51,6 +51,6 @@ Your compiled binaries will be sitting in the `bin/` directory, optimized and st
 
 ## 📂 Project Structure
 - `main.go`: Application entry point and root command setup.
-- `.craft.yaml`: Your project's core configuration. Use the `commands` section to create custom tasks (like `craft release` or `craft test`).
+- `.craft.yaml`: Your project's core configuration. Use the `commands` section to create custom tasks (like `craft task release` or `craft t test`).
 
 Happy building! ⚡

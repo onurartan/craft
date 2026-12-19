@@ -1,99 +1,129 @@
-# Getting Started with Craft
+# Getting Started
 
-Craft brings a modern, fast, and unified developer experience to the Go ecosystem. Whether you are bootstrapping a new project or migrating an existing codebase, Craft makes the process seamless.
+Craft is a declarative build tool and task runner for Go projects. It wraps the standard Go toolchain around a single `.craft.yaml` file so your team can pin Go versions, cross-compile, hot-reload, and run project tasks consistently across Linux, macOS, and Windows.
+
+---
+
+## Prerequisites
+
+- Go installed locally (to install Craft itself)
+- `GOBIN` on your `PATH` (default: `~/go/bin` on Linux/macOS or `%USERPROFILE%\go\bin` on Windows)
+
+---
 
 ## Installation
 
-Since Craft is built entirely in Go, it compiles to a single binary. You can install it directly via the Go toolchain. Ensure your `~/go/bin` (or `%USERPROFILE%\go\bin` on Windows) is available in your system's `PATH`.
+Install the latest release with `go install`:
 
 ```bash
 go install github.com/onurartan/craft@latest
 ```
 
-Verify the installation by running the diagnostic tool:
+Verify the installation and inspect your environment:
 
 ```bash
+craft --version
 craft doctor
 ```
 
 ---
 
-## 1. Starting a New Project (The Easy Way)
+## Option 1: Start a New Project
 
-If you are starting a fresh project, use the **Scaffolding Wizard**. Craft includes an interactive CLI that templates out complete, production-ready project structures (like REST API Servers with Fiber/Gin or CLI tools).
+Use the interactive scaffolding command to create a new Go repository:
 
 ```bash
 craft create
 ```
 
-You will be prompted to:
-1. Select your project type.
-2. Enter your module name.
-3. Choose an output directory.
-
-Craft will automatically generate the directory, create the necessary boilerplate files, initialize the `go.mod`, fetch dependencies, and generate a highly optimized `.craft.yaml` configuration.
+Craft prompts for a template (Fiber REST API, Gin REST API, or Cobra CLI), module name, and output directory, then initializes `go.mod`, fetches dependencies, and writes a starter `.craft.yaml`.
 
 ---
 
-## 2. Adopting Craft in an Existing Project
+## Option 2: Adopt Craft in an Existing Project
 
-If you already have a Go project running with raw `go build` commands or other scripts, you can easily integrate Craft.
-
-Navigate to your project root and run:
+From the root of an existing Go project, run:
 
 ```bash
 craft init
 ```
 
-Craft will:
-- Discover your entry point (e.g., `main.go` or `cmd/api/main.go`).
-- Determine your project name from your `go.mod`.
-- Generate a strictly-typed `.craft.yaml` file tailored to your project.
-
-You can now immediately start building:
-
-```bash
-craft build
-```
+Craft reads `go.mod`, detects the `main` package entry point (`.` or `./cmd/<name>`), detects your local Go version, and generates `.craft.yaml` and `.version`.
 
 ---
 
-## Daily Developer Workflow
+## Core Daily Workflow
 
-Craft is designed to be your daily driver. Here are the core commands you'll use regularly.
+### 1. Build and Run
 
-### ⚡ Rapid Development (Hot-Reload)
-Stop manually stopping and restarting your server. Craft features a zero-config, ultra-fast development engine.
+```bash
+# Compile configured targets (accepts native 'go build' flags)
+craft build
+craft build -buildvcs=false -gcflags="-N -l"
+
+# Build and run the project binary for the current host
+craft run
+craft run -- --port 8080
+
+# Run with different build flags without overwriting ./bin/<app>
+# (automatically writes to ./.craft/bin/<app>)
+craft run -race -- --port 8080
+
+# Execute an already-built binary without recompiling
+craft irun --port 8080
+```
+
+> [!NOTE]
+> `craft run` writes its concise status lines (`Building`, `Finished`, `Running`) to `stderr`, keeping your application's `stdout` clean for pipes and redirection.
+
+### 2. Hot-Reload Development
 
 ```bash
 craft dev
+craft dev -race -- --port 8080
 ```
-Craft will monitor your source files (`.go`, `.yaml`, `.html`, etc.), securely compile the app to a hidden temporary directory, and automatically restart your server on every save.
 
-### 📦 Building for Production
-When it's time to compile your artifact, simply run:
+`craft dev` watches configured file extensions (including newly created subdirectories), runs `pre_build` / `post_build` hooks, compiles to a temporary binary, and restarts your process on file changes.
+
+### 3. Run Custom Tasks (Local and Global)
+
+Define reusable commands under `commands:` in `.craft.yaml` and execute them with `craft task` (or its alias `craft t`):
 
 ```bash
-craft build
-```
-This reads your `.craft.yaml`, strips debug symbols, optimizes the binary size, and places it in your configured `output_dir` (default: `bin/`).
+# List tasks defined in the current project
+craft task
 
-### 🧽 Cleaning Up
-To perform a deep clean of all generated artifacts and temporary files left behind by `craft dev`:
+# Run a task and forward flags verbatim
+craft t migrate db --force
+
+# Register a project globally and run its tasks from any directory
+craft global add
+craft t -g my-app migrate db --force
+```
+
+### 4. Validate, Sync, and Clean
 
 ```bash
-craft clean
-```
-Append `--all` to comprehensively purge all craft cache globally across your system.
-
-### 🛡️ Pre-Flight Checks
-Before committing your code, run the built-in continuous integration helper. It runs `fmt`, `vet`, and `test` sequentially and halts immediately if any step fails.
-
-```bash
+# Run go fmt, go vet, and go test sequentially
 craft check
+
+# Add, remove, or sync dependencies with registry aliases (gh:, gl:, x:, in:)
+craft add gh:gofiber/fiber/v2
+craft sync
+
+# Run any native Go command with your project's pinned toolchain
+craft go env GOVERSION
+
+# Remove build outputs and temporary dev binaries
+craft clean
 ```
 
 ---
 
-> [!TIP]
-> Ready to unlock Craft's full potential? Check out the [Configuration Guide](configuration.md) to learn how to inject versions, target multiple platforms, and define custom Build Profiles!
+## Next Steps
+
+- [Configuration Guide](#configuration) — Full `.craft.yaml` schema, build profiles, and version injection.
+- [CLI Reference](#cli-reference) — Every command, flag, and exit behavior.
+- [Toolchain Isolation](#core-features/toolchain) — Per-project Go version pinning, SHA-256 verification, and `go.mod`/`go.work` checks.
+- [Task Runner](#core-features/task-runner) — Macros, `$` composition, lifecycle hooks, and global tasks.
+- [Changelog](#changelog) — What changed in `v1.0.0`.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,7 +18,9 @@ import (
 	"github.com/tdewolff/minify/v2/svg"
 )
 
-// RunMinifyProcess scans the configured directories and outputs minified copies
+var jsonMIMEPatt = regexp.MustCompile("application/json")
+
+// RunMinifyProcess scans the configured directories and writes minified copies to <dir>_min.
 func RunMinifyProcess() error {
 	if !AppConfig.Minify.Enabled || len(AppConfig.Minify.Dirs) == 0 {
 		return nil
@@ -27,9 +31,9 @@ func RunMinifyProcess() error {
 	m.AddFunc("text/html", html.Minify)
 	m.AddFunc("application/javascript", js.Minify)
 	m.AddFunc("image/svg+xml", svg.Minify)
-	m.AddFuncRegexp(regexp.MustCompile("application/json"), json.Minify)
+	m.AddFuncRegexp(jsonMIMEPatt, json.Minify)
 
-	validExts := make(map[string]bool)
+	validExts := make(map[string]bool, len(AppConfig.Minify.Extensions))
 	for _, ext := range AppConfig.Minify.Extensions {
 		if !strings.HasPrefix(ext, ".") {
 			ext = "." + ext
@@ -38,77 +42,68 @@ func RunMinifyProcess() error {
 	}
 
 	totalMinified := 0
-	var totalSavedBytes int64 = 0
+	var totalSavedBytes int64
 
-	for _, dir := range AppConfig.Minify.Dirs {
-		// e.g. "public" -> "public_min"
+	for _, rawDir := range AppConfig.Minify.Dirs {
+		dir := filepath.Clean(rawDir)
 		minDir := dir + "_min"
 
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			pterm.Warning.Printf("[craft] Minify: directory '%s' not found, skipping.\n", dir)
+			pterm.Warning.Printf("Minify directory '%s' not found, skipping.\n", dir)
 			continue
 		}
 
-		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 
-			// Generate mirror path in minDir
-			relPath, _ := filepath.Rel(dir, path)
+			relPath, err := filepath.Rel(dir, path)
+			if err != nil {
+				return err
+			}
 			targetPath := filepath.Join(minDir, relPath)
 
-			if info.IsDir() {
+			if d.IsDir() {
 				return os.MkdirAll(targetPath, 0755)
 			}
 
 			ext := strings.ToLower(filepath.Ext(path))
 			if validExts[ext] {
-				// Minify file
-				origSize := info.Size()
-				err := minifyFile(m, path, targetPath, ext)
+				origInfo, err := d.Info()
 				if err != nil {
-					pterm.Error.Printf("[craft] Failed to minify %s: %v\n", path, err)
-					// Copy fallback
-					copyFile(path, targetPath)
-				} else {
-					fi, _ := os.Stat(targetPath)
-					totalSavedBytes += (origSize - fi.Size())
-					totalMinified++
+					return err
 				}
+				if err := minifyFile(m, path, targetPath, ext); err != nil {
+					pterm.Error.Printf("Failed to minify %s: %v\n", path, err)
+					return copyFile(path, targetPath)
+				}
+				if fi, err := os.Stat(targetPath); err == nil {
+					totalSavedBytes += origInfo.Size() - fi.Size()
+				}
+				totalMinified++
 			} else {
-				// Just copy non-minifiable files (images, fonts, etc.)
-				copyFile(path, targetPath)
+				if err := copyFile(path, targetPath); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
 
 		if err != nil {
-			pterm.Error.Printf("[craft] Minify Error on directory %s: %v\n", dir, err)
+			pterm.Error.Printf("Minify error in %s: %v\n", dir, err)
 		}
 	}
 
 	if totalMinified > 0 {
-		pterm.Success.Printf("[craft] Minified %d files | Saved: %s\n", totalMinified, UI.FormatSize(totalSavedBytes))
+		pterm.Success.Printf("Minified %d files (saved %s)\n", totalMinified, UI.FormatSize(totalSavedBytes))
 	}
 
 	return nil
 }
 
 func minifyFile(m *minify.M, src, dst, ext string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	mimeType := ""
+	var mimeType string
 	switch ext {
 	case ".css":
 		mimeType = "text/css"
@@ -120,19 +115,43 @@ func minifyFile(m *minify.M, src, dst, ext string) error {
 		mimeType = "image/svg+xml"
 	case ".json":
 		mimeType = "application/json"
+	default:
+		return fmt.Errorf("unsupported mime type: %s", ext)
 	}
 
-	if mimeType != "" {
-		return m.Minify(mimeType, out, in)
-	}
-
-	return fmt.Errorf("unsupported mime type")
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.ReadFile(src)
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, in, 0644)
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+
+	if err := m.Minify(mimeType, out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }

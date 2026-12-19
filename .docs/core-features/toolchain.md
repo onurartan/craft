@@ -1,97 +1,88 @@
-# Toolchain Management
+# Toolchain Isolation
 
-Craft completely eliminates the need to install Go globally on your system. It automatically manages, downloads, and isolates Go toolchains for you. 
-
-This guarantees that your project always builds with the exact compiler version defined in `.craft.yaml`, regardless of what OS or machine you are on.
+Craft manages per-project Go toolchains under `~/.craft/toolchains`, guaranteeing that every developer and CI runner compiles with the exact Go version declared in `.craft.yaml` — without altering system-wide Go installations.
 
 ---
 
-## 1. Defining Your Toolchain
-To tell Craft which Go version your project needs, simply add it to your `.craft.yaml`:
+## 1. Pinning a Go Version
+
+Add a full patch version to `.craft.yaml` (both `go1.25.0` and `1.25.0` normalize to `go1.25.0`):
 
 ```yaml
 toolchain: "go1.25.0"
 ```
-When you run `craft build` or `craft dev`, if `go1.25.0` is not found locally, Craft will automatically download and install it in the background before compiling.
+
+Or pin it via the CLI:
+
+```bash
+craft toolchain use 1.25.0
+```
+
+> [!IMPORTANT]
+> Minor-only versions such as `1.25` or `go1.25` are rejected intentionally so builds never silently drift between patch releases. Always specify an explicit patch version (e.g. `go1.25.0`) or a valid prerelease (e.g. `go1.25rc1`).
 
 ---
 
-## 2. CLI Commands (`craft toolchain`)
+## 2. Managing Toolchains (`craft toolchain`)
 
-Craft provides a powerful set of CLI commands to manage your local environments manually.
+| Command | Description |
+| :--- | :--- |
+| `craft toolchain` | Show active project rule, resolved Go engine, and quick commands |
+| `craft toolchain install <ver>` | Download, verify SHA-256, verify `go version`, and install `<ver>` |
+| `craft toolchain install --remote` | Interactive menu to pick and install a release from `go.dev` |
+| `craft toolchain install <ver> --no-cache` | Skip `~/.craft/cache/archives` and download fresh |
+| `craft toolchain use <ver>` | Pin `<ver>` in `.craft.yaml` (installs automatically if missing) |
+| `craft toolchain list` | List installed toolchains with disk usage and active marker |
+| `craft toolchain list --remote` | Browse available releases from `go.dev` |
+| `craft toolchain list --select-mode` | Interactively switch between installed local toolchains |
+| `craft toolchain remove <ver>` | Delete an installed toolchain directory from `~/.craft/toolchains` |
+| `craft toolchain clean [ver]` | Remove cached archive(s) from `~/.craft/cache/archives` |
 
-### The Interactive Dashboard
-```bash
-$ craft toolchain
-```
-Running this command with no arguments opens a sleek, interactive terminal UI. It displays your active `CRAFT_HOME`, operating system, architecture, and the total disk space currently consumed by your cached toolchains.
+---
 
-### `install`
-Downloads and installs a specific Go version into your isolated `~/.craft/toolchains` directory. 
+## 3. Isolation & Security Guarantees
 
-```bash
-$ craft toolchain install 1.25.0
-```
+### Strict Subprocess Environment
+Every `go` command and task executed by Craft passes through a single environment builder (`ResolveToolchain` / `BuildToolchainEnvForDir`):
+- Invokes `<toolchainDir>/bin/go` directly rather than relying on the host `PATH`.
+- Forces **`GOTOOLCHAIN=local`**, overriding `go env -w` or `$GOROOT/go.env` so Go never silently downloads or switches versions behind Craft's back.
+- Overrides **`GOROOT`** to the isolated toolchain directory and prepends **`<toolchainDir>/bin`** to `PATH` (so child processes like `go generate` and shell tasks also resolve the pinned `go`).
+- Warns on `stderr` if `GOPATH` resolves to the same directory as `GOROOT`.
+- For global tasks (`craft task -g <project>`), resolves the toolchain strictly from the **target project's** `.craft.yaml`.
 
-**Advanced Usage & Flags:**
-* **`--remote` (`-r`)**: Instead of typing the version manually, this flag queries the official `go.dev/dl` API and opens an interactive menu. You can scroll through all historical Go releases using your arrow keys and press Enter to install one.
-  ```bash
-  $ craft toolchain install --remote
-  ```
-* **`--no-cache`**: By default, Craft caches downloaded `.tar.gz` or `.zip` archives. If you suspect an archive is corrupted, use this flag to force a fresh download directly from the server.
-  ```bash
-  $ craft toolchain install 1.25.0 --no-cache
-  ```
+### Checksums, Locking & Atomic Installation
+1. **Per-version file locks**: Concurrent downloads for the same version (across goroutines or separate Craft processes) serialize on `~/.craft/toolchains/.locks/<version>.lock` (`flock` on Unix, `LockFileEx` on Windows) with double-check locking.
+2. **Official SHA-256 verification**: Craft fetches the official `sha256` digest from `go.dev/dl/?mode=json&include=all` and validates every downloaded or cached archive before extraction. Mismatches abort immediately and delete temp files.
+3. **Hardened archive extraction**: Strips the leading `go/` folder, preserves Unix executable (`+x`) permissions, and rejects `..` traversal, absolute paths, Windows drive prefixes, escaping hardlinks, and direct or chained escaping symlinks.
+4. **Isolated `go version` check**: Before finalizing, Craft runs `<staged>/bin/go version` inside an **empty temporary directory** with `GOTOOLCHAIN=local` so no workspace `go.mod` can distort the output.
+5. **Atomic promotion**: Extraction runs on the same filesystem under `~/.craft/toolchains/.tmp-*`, writes a `.craft-toolchain-ok` completion marker, and promotes via atomic `os.Rename`. Interrupted or markerless directories are never treated as installed.
 
-### `list`
-Displays all installed Go toolchains on your machine.
+---
 
-```bash
-$ craft toolchain list
-```
+## 4. `go.work` and `go.mod` Compatibility Checks
 
-**Advanced Usage & Flags:**
-* **`--remote` (`-r`)**: Queries `go.dev` to list all globally available Go releases, instead of showing what's on your local disk.
-* **`--select-mode`**: Opens an interactive dropdown menu to let you visually select a toolchain. When combined with `--remote`, it acts exactly like the interactive install.
+Before launching Go with a pinned toolchain, Craft validates version constraints in order:
+1. **`go.work`**: Unless `GOWORK=off`, checks the file specified by an absolute `GOWORK` or the nearest `go.work` walking upward from `entry_point`.
+2. **`go.mod`**: Walks upward from the active `entry_point` directory to find the nearest `go.mod` (catching nested submodules under `cmd/` or `services/`).
 
-### `use`
-Sets the active Go toolchain for the current project. This command automatically updates your `.craft.yaml` file with the specified version.
+If either file declares a `go` version strictly higher than `.craft.yaml`'s pinned `toolchain`, Craft exits non-zero with a clear diagnostic rather than silently switching toolchains:
 
-```bash
-$ craft toolchain use 1.25.0
-```
-
-### `remove`
-Deletes a completely installed and extracted Go toolchain directory to free up disk space. (Note: This does not delete the downloaded `.tar.gz` archive cache).
-
-```bash
-$ craft toolchain remove 1.22.1
-```
-
-### `clean`
-Craft intelligently caches downloaded toolchain archives (e.g., `go1.25.0.linux-amd64.tar.gz`) in `~/.craft/cache/archives` to speed up future reinstalls across multiple projects. Over time, this folder can grow large. The `clean` command allows you to reclaim disk space.
-
-**Clean All Caches:**
-Wipes the entire archive cache, deleting the `.tar.gz` and `.zip` files for *all* versions.
-```bash
-$ craft toolchain clean
-```
-
-**Clean Specific Version Cache:**
-Deletes only the cached archive associated with a specific version, leaving other cached versions intact.
-```bash
-$ craft toolchain clean 1.25.0
+```text
+error: services/api/go.mod requires go1.26.0, but .craft.yaml pins go1.25.0
 ```
 
 ---
 
-## 3. How It Works (System Isolation)
+## 5. Troubleshooting
 
-To avoid polluting your global system, Craft never installs Go into standard system directories like `/usr/local/go` or `C:\Program Files\Go`.
+Run `craft doctor` to inspect the full version matrix (`System Go`, `Craft Toolchain`, `go.mod`, `go.work`, `GOTOOLCHAIN`, `GOROOT`, `GOPATH`, and any mismatch warnings):
 
-Instead, all toolchains are sandboxed inside your user home directory:
-`~/.craft/toolchains/<version>`
+```bash
+craft doctor
+```
 
-When Craft compiles your project, it dynamically injects the path of this isolated toolchain into the spawned process's environment variables (`GOROOT`, `PATH`). This means your host OS might have Go 1.19 installed, but Craft will seamlessly compile your project using the sandboxed Go 1.25.0 without any conflicts.
+For low-level Go toolchain tracing, run any command with:
 
-Craft also implements **Atomic Renaming** during downloads. If your internet connection drops while downloading a 100MB toolchain, the corrupted file is automatically discarded, ensuring you never end up with a broken compiler.
+```bash
+GODEBUG=toolchaintrace=1 craft build
+```

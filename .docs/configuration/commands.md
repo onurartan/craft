@@ -29,7 +29,7 @@ commands:
 **Usage:**
 
 ```bash
-$ craft run lint
+$ craft task lint
 ```
 
 > [!TIP]
@@ -77,7 +77,7 @@ commands:
     - "echo 'CI pipeline completed successfully!'"
 ```
 
-This acts exactly like invoking `craft run lint`, `craft run test`, etc., but keeps your configuration DRY (Don't Repeat Yourself).
+This acts exactly like invoking `craft task lint`, `craft task test`, etc., but keeps your configuration DRY (Don't Repeat Yourself).
 
 ---
 
@@ -167,33 +167,20 @@ scripts:
 
 ---
 
-## 7. Running Commands & Execution Flow
+## 7. Running Tasks
 
-Once defined, there are two equivalent ways to execute custom tasks:
-
-1. **Direct Invocation:**
+Execute custom tasks via `craft task` (or its short alias `craft t`):
 
 ```bash
-$ craft lint
-$ craft migrate db --force
+$ craft task lint
+$ craft t migrate db --force
 ```
 
-2. **Run Syntax (`npm`-style):**
-
-```bash
-$ craft run lint
-$ craft run migrate db --force
-```
-
-### Potential Collisions & The `--` Bypass
-
-Since `craft run` is originally designed to compile and execute your _Go binary_, running `craft run <arg>` will first check if `<arg>` is a defined task in `.craft.yaml`. If it is, the task executes. If it isn't, the Go project compiles and `<arg>` is passed to the Go application.
-
-If you specifically need to pass an argument to your Go application that perfectly matches the name of a custom task, use the double-dash `--` bypass operator to instruct Craft to ignore task matching:
+To pass an argument that matches a task name directly to your Go binary via `craft run`, use `--`:
 
 ```bash
 # Executes the custom YAML task
-$ craft run setup
+$ craft task setup
 
 # Compiles the project and passes "setup" to the Go binary
 $ craft run -- setup

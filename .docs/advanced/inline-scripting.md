@@ -1,68 +1,52 @@
-# Inline Scripting
+# Inline Go Scripting
 
-Go is traditionally a compiled language. To run a Go file, you typically need to create a `go.mod`, define a `package main`, and set up a project directory. While this is fantastic for large projects, it makes writing quick, one-off scripts (like in Python or Bash) cumbersome.
-
-Craft changes this paradigm completely: with the **Inline Scripting** feature, you can use Go just like a scripting language.
-
-## How It Works
-
-When you provide a `.go` file with the `--script` flag, Craft completely bypasses the standard project compilation pipeline. Behind the scenes, it automatically performs the following steps:
-
-1. Verifies the existence of the script file.
-2. Creates an isolated folder in the operating system's temporary directory (`/tmp/craft-script-*` or `%TEMP%`).
-3. Copies your script file into this temporary folder.
-4. Automatically runs `go mod init craft-inline` to create a temporary module.
-5. Runs `go mod tidy` to automatically resolve and download all `import` dependencies found in your script.
-6. Executes the script using `go run`.
-7. Once execution completes, the temporary folder is completely purged (`defer os.RemoveAll`).
-
-Because of this isolated pipeline, no compilation artifacts (no `bin/` folder, no `go.mod` file) are ever left behind in your working directory.
-
-> [!IMPORTANT]
-> If your script uses external packages (`import "github.com/pterm/pterm"`), Craft downloads them automatically. You do not need to run `go get` or `go mod init` manually.
-
-## Usage
-
-### Standard Execution
-
-Write a single Go file (e.g., `script.go`) and run it directly using the `--script` flag:
+Run standalone `.go` files directly with external imports — no local `go.mod` or project setup required:
 
 ```bash
 craft run --script script.go
+craft run --script script.go --count=5 --dry-run
 ```
 
-Craft detects the `--script` flag and automatically enters Inline Script mode.
+All arguments after the script filename are passed directly to the Go program.
 
-### Passing Arguments
+---
 
-You can easily pass extra arguments to your script:
+## How Caching & Execution Work
 
-```bash
-craft run --script script.go --verbose --count=5
-```
+Craft isolates each script in a deterministic cache directory so repeat runs skip dependency resolution and start immediately:
 
-These arguments are passed directly to the underlying `go run` command.
+1. Computes a **cache ID** from the SHA-256 hash of the script's normalized absolute path, placing the isolated module under `~/.craft/script-cache/<cache-id>/`.
+2. Computes a **content hash** (SHA-256 of the script file contents) and compares it with `.craft-content-hash`:
+   - **Cache hit (unchanged file):** Skips `go mod tidy` and executes `go run <script.go> [args...]` immediately.
+   - **Cache miss (first run or edited file):** Copies the script into the cache directory, initializes `go.mod` (`craft-inline`) if missing, runs `go mod tidy` to resolve and download imported packages, updates `.craft-content-hash`, and executes the script.
+3. Updates the cache directory's modification time and runs passive background garbage collection that removes inactive script caches older than **24 hours**.
 
-### Example Script
+If the current working directory has a `.craft.yaml` with `toolchain` configured, the script executes using that pinned Go toolchain (`GOTOOLCHAIN=local`).
+
+---
+
+## Example Script
 
 ```go
 package main
 
 import (
-    "fmt"
-    "github.com/pterm/pterm"
+	"fmt"
+	"os"
+
+	"github.com/pterm/pterm"
 )
 
 func main() {
-    pterm.Success.Println("Inline scripting works flawlessly!")
-    fmt.Println("No go.mod, no project setup, just pure Go.")
+	pterm.Success.Printf("Arguments: %v\n", os.Args[1:])
+	fmt.Println("Executed from isolated cached module.")
 }
 ```
 
-When you run this file with `craft run --script script.go`, Craft will silently download the `pterm` package in the background, compile, and execute your script.
+Run it with:
 
-> [!TIP]
-> **Use Cases:** Inline scripting is ideal for database seed scripts, quick data processing tools, or cron jobs. You get the type-safety and performance of Go without the overhead of project scaffolding.
+```bash
+craft run --script example/script.go --hello world
+```
 
-> [!NOTE]
-> If your current directory has a `.craft.yaml` with a `toolchain` defined, your inline scripts will execute using that isolated toolchain. This ensures even your scripts stay perfectly compatible with your project's target Go version.
+On the first run, Craft downloads `github.com/pterm/pterm` into the script's isolated cache and runs the file. On subsequent runs without edits, it runs immediately from cache.

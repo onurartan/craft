@@ -1,236 +1,181 @@
 # Configuration Guide (`.craft.yaml`)
 
-Craft derives its power from a strict, declarative configuration file: `.craft.yaml`. This single source of truth consolidates your entire project configuration, providing a deterministic and reproducible build experience across every machine and OS.
+`.craft.yaml` is the single configuration file for a Craft project. Every field has a sensible default, so you only need to declare what differs from your project's needs.
 
 ---
 
-## 1. The Complete Anatomy
-Here is the ultimate, complete example of a production-ready `.craft.yaml`, covering every single object and field supported by the Craft Engine:
+## Complete Schema Example
 
 ```yaml
-name: "my-app"
-toolchain: "1.22.1"
-version: "in_go:cmd/main.AppVersion"
-version_pkg: "github.com/myorg/myapp/cmd.Version"
-entry_point: "cmd/api"
-output_dir: "dist"
-exact_name: false
-auto_install: true
+# Metadata & Layout
+name: "my-api"
+toolchain: "go1.25.0"
+version: "file:.version"
+version_pkg: "main.Version"
+entry_point: "./cmd/api"
+output_dir: "bin"
 
-platforms:
-  - "linux/amd64"
-  - "linux/arm64"
-  - "windows/amd64"
-  - "darwin/arm64"
+# Target Platforms
 build_all: false
+exact_name: true
+platforms:
+  - "current"
 
+# Build Flags & Optimization
+auto_install: true
 strip_debug: true
 trimpath: true
 cgo_enabled: false
 race: false
-tags: ["production", "jsoniter"]
+tags: ["prod"]
+build_flags:
+  - "-buildvcs=false"
 
-minify:
-  enabled: true
-  extensions: [".html", ".css", ".js", ".json", ".svg"]
-  dirs: ["web/templates", "assets"]
+# Build Profiles (craft build -P <name>)
+profiles:
+  release:
+    output_dir: "dist/release"
+    build_all: true
+    exact_name: false
+    tags: ["release"]
+    build_flags:
+      - "-buildvcs=false"
 
+# Hot-Reload Watcher (craft dev)
 dev:
   watch:
     delay_ms: 500
-    include_exts: ["go", "html", "yaml", "env"]
-    exclude_dirs: ["bin", "dist", "vendor", ".git", "node_modules"]
-    exclude_files: [".craft.yaml"]
+    include_exts: ["go", "html", "tpl", "env", "yaml"]
+    exclude_dirs: ["bin", "tmp", "vendor", "node_modules", ".git", "testdata"]
+    exclude_files: [".craft.yaml", ".version"]
 
-commands:
-  lint:
-    - "echo 'Running golangci-lint...'"
-    - "golangci-lint run ./..."
+# Asset Minification
+minify:
+  enabled: false
+  extensions: [".html", ".css", ".js", ".json", ".svg"]
+  dirs: ["public"]
 
+# Lifecycle Hooks
 scripts:
   pre_build:
-    - "echo 'Running Pre-Build Macro...'"
     - "craft gen"
   post_build:
-    - "echo 'Build Finished!'"
+    - "echo 'Build complete for {APP_NAME}'"
+  pre_run:
+    - "echo 'Starting {APP_NAME}...'"
 
-profiles:
-  release:
-    output_dir: "releases/v1"
-    strip_debug: true
-    build_all: true
-  local:
-    output_dir: "bin"
-    platforms: ["current"]
-    race: true
-```
-
----
-
-## 2. Metadata, Toolchain & Layout
-
-```yaml
-name: "my-app"          
-toolchain: "1.22.1"
-entry_point: "cmd/server"        
-output_dir: "bin"       
-exact_name: false       
-auto_install: true
-```
-
-* **`name`**: The base name of your compiled binary.
-* **`toolchain`**: The exact Go compiler version to use (e.g., `go1.22.1`). Craft will download and use this specific version automatically.
-* **`entry_point`**: The path containing your `main` package (e.g., `"."` or `"cmd/server"`).
-* **`output_dir`**: Destination folder for compiled artifacts.
-* **`exact_name`**: By default, cross-compiled binaries get suffixes (e.g., `my-app-linux-amd64`). Set to `true` to disable suffixes (ideal for Docker containers).
-* **`auto_install`**: When `true`, Craft will automatically run `go get` for missing dependencies and `go mod tidy` before building, acting as a smart package manager.
-
----
-
-## 3. Versioning & Dynamic LDFLAGS
-
-Automates version extraction and injection without `-ldflags` nightmares.
-
-```yaml
-version: "in_go:pkg/version.AppVersion"   
-version_pkg: "main.BuildVersion"        
-```
-
-### Extractor (`version`)
-1. **Static String**: `"1.0.5"`
-2. **File Parsers (`file:`)**: Read from JSON/YAML or raw files.
-   * `"file:package.json|version"` (Reads the `version` key from JSON)
-   * `"file:VERSION.txt"` (Reads raw text)
-3. **AST Parser (`in_go:`)**: Reads Go source code dynamically without compilation.
-   * `"in_go:pkg/config.AppVersion"` (Finds `const AppVersion` in `pkg/config`).
-
-### Injector (`version_pkg`)
-Craft injects the extracted version into this variable path (e.g., `main.BuildVersion`) at compile time.
-
----
-
-## 4. Cross-Platform Targets
-
-```yaml
-build_all: false 
-platforms:
-  - "linux/amd64"
-  - "windows/amd64"
-```
-
-* **`platforms`**: Array of `GOOS/GOARCH` targets. Use `"current"` to build for the host OS.
-* **`build_all`**: If `true`, overrides `platforms` and compiles concurrently for Windows, Linux, and macOS (AMD64 & ARM64).
-
----
-
-## 5. Build Optimization & Flags
-
-```yaml
-strip_debug: true      
-trimpath: true         
-cgo_enabled: false     
-race: false            
-tags: ["pro"]   
-```
-
-* **`strip_debug`**: Removes DWARF symbols (`-s -w`), massively reducing binary size.
-* **`trimpath`**: Removes host absolute paths from the binary for reproducible, secure builds.
-* **`cgo_enabled`**: Enable C-language interop. (Warning: Limits cross-compilation capability without explicit toolchains like `zig cc`).
-* **`race`**: Enables data race detection.
-* **`tags`**: Applies Go build tags.
-
----
-
-## 6. HTML/JS/CSS Minifier (Asset Optimization)
-
-Craft includes a blazing-fast built-in asset minifier that runs automatically during the build phase.
-
-```yaml
-minify:
-  enabled: true
-  extensions: [".html", ".css", ".js", ".json", ".svg"]
-  dirs: ["web/templates", "assets"]
-```
-
-* **`enabled`**: Activates the minifier engine.
-* **`dirs`**: Arrays of directories to scan (recursive).
-* **`extensions`**: The file types to minify. Removes whitespace, comments, and optimizes frontend assets without needing Node.js, Webpack, or external tools!
-
----
-
-## 7. Hot-Reload Watcher (`craft dev`)
-
-```yaml
-dev:
-  watch:
-    delay_ms: 500
-    include_exts: ["go", "html"]
-    exclude_dirs: ["bin", "vendor", "node_modules", ".git"]
-```
-
-* **`delay_ms`**: A highly intelligent debouncer. Waits for rapid sequential saves (e.g., IDE "Save All") to settle before triggering a single, optimized rebuild.
-* **`include_exts`**: Extensions to monitor for changes.
-* **`exclude_dirs`**: Ignored directories. Crucial for saving CPU and memory.
-
----
-
-## 8. Custom Commands & Macros (Task Runner)
-
-Craft acts as an integrated Task Runner, allowing you to define custom terminal commands.
-
-```yaml
+# Task Runner (craft task <name> / craft t <name>)
 commands:
-  lint:
-    - "echo 'Linting...'"
+  envs:
+    DB_HOST: "localhost:5432"
+  lint: "golangci-lint run ./..."
+  migrate:
+    db: "{APP_BIN_PATH:NOBUILD} migrate --host {DB_HOST} {ARGS}"
+  ci:
+    - "$lint"
     - "craft check"
-  deploy:
-    - "echo 'Deploying to staging...'"
-```
-
-* **Custom Tasks**: Define any sequence of shell commands. You can trigger them via `craft lint` or `craft deploy`.
-* **Execution**: Commands are executed sequentially. If any command fails, the task is aborted.
-
----
-
-## 9. Build Lifecycle Scripts
-
-Craft allows you to execute commands automatically at specific stages of the application lifecycle.
-
-```yaml
-scripts:
-  pre_build:
-    - "npm run build:ui"
-  post_build:
-    - "echo 'Build completed'"
-```
-
-* **`pre_build`**: Runs right before compilation (e.g. asset generation, swag init).
-* **`post_build`**: Runs after compilation finishes (e.g. copying files, zipping).
-* **`pre_run`**: Runs before `craft run` executes the binary.
-* **`post_run`**: Runs after `craft run` exits.
-
----
-
-## 10. Build Profiles (Workflow Routing)
-
-Dynamically override your configuration for specific environments via CLI (e.g., `craft build -P release`).
-
-```yaml
-profiles:
-  release:
-    output_dir: "releases/v1"
-    strip_debug: true
-    build_all: true
-  docker:
-    exact_name: true
-    platforms: ["linux/amd64"]
 ```
 
 ---
 
-## 11. What's Next?
+## Field Reference
 
-With your `.craft.yaml` properly configured, you have unlocked a professional, deterministic build pipeline. Your codebase is now ready to scale from a single binary to a cross-platform matrix with automated dependency tracking and asset minification out of the box.
+### 1. Metadata, Toolchain & Paths
 
-*   To learn more about how Craft executes custom shell scripts during the build lifecycle, read the [Task Runner Guide](task-runner.md).
-*   For a deep dive into the flags that override these YAML configurations on the fly, visit the [CLI Reference](cli-reference.md).
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `name` | `string` | `"craft-app"` | Output binary base name. Required for builds. |
+| `toolchain` | `string` | `""` | Pinned Go version with explicit patch (e.g. `go1.25.0` or `1.25.0`). Empty uses system Go. |
+| `entry_point` | `string` | `"."` | Main package path (`"."` or `"./cmd/api"`). Relative dirs without `./` are normalized automatically. |
+| `output_dir` | `string` | `"bin"` | Destination directory for compiled artifacts. |
+| `auto_install` | `bool` | `true` | Runs `go mod tidy` once and retries when a build fails due to missing modules or `go.sum` entries. |
+
+---
+
+### 2. Versioning & LDFLAGS Injection
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `version` | `string` | `"1.0.0"` | Static string, `file:<path>`, `file:<path>\|<key.path>`, or `in_go:<pkg>.<Var>`. |
+| `version_pkg` | `string` | `""` | Go symbol path for `-ldflags -X` injection (e.g. `main.Version`). Also injects `<version_pkg>_Date`. |
+
+**Supported `version` extractors:**
+- **Static string:** `"1.0.0"`
+- **Raw text file:** `"file:.version"` (reads and trims the file contents)
+- **JSON / YAML key:** `"file:package.json|version"` or `"file:meta.yaml|app.release.version"`
+- **Go AST inspection:** `"in_go:./pkg/version.AppVersion"` (reads a `const` or `var` string literal without compiling)
+
+---
+
+### 3. Target Platforms
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `build_all` | `bool` | `false` | Compiles concurrently for `linux/amd64`, `linux/arm64`, `windows/amd64`, `darwin/amd64`, and `darwin/arm64`. |
+| `platforms` | `[]string` | `["current"]` | Explicit list of `os/arch` targets (`"current"` resolves to host `GOOS/GOARCH`). Ignored when `build_all: true`. |
+| `exact_name` | `bool` | `false` | Omits `-<os>-<arch>` suffixes even during multi-target builds (`.exe` is still appended on Windows). |
+
+---
+
+### 4. Compiler Flags & Optimization
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `strip_debug` | `bool` | `true` | Appends `-s -w` to `-ldflags` to strip symbol tables and DWARF debug info. |
+| `trimpath` | `bool` | `true` | Passes `-trimpath` to remove host filesystem paths from binaries. |
+| `cgo_enabled` | `bool` | `false` | Sets `CGO_ENABLED=1` when `true`, `0` when `false`. Automatically forced to `1` when `-race`, `-msan`, or `-asan` is active. |
+| `race` | `bool` | `false` | Passes `-race` (automatically enables CGO). |
+| `tags` | `[]string` | `[]` | Go build tags merged into `-tags`. |
+| `build_flags` | `[]string` | `[]` | Extra native `go build` flags (e.g. `["-buildvcs=false", "-gcflags=-N -l"]`). Merged cleanly with Craft defaults. |
+
+---
+
+### 5. Build Profiles (`profiles`)
+
+Profiles override base fields when selected via `craft build -P <name>` or `craft run -P <name>`.
+
+| Profile Field | Type | Behavior |
+| :--- | :--- | :--- |
+| `name` | `string` | Overrides binary name if non-empty. |
+| `output_dir` | `string` | Overrides output directory if non-empty. |
+| `build_all` | `bool` | Enables full matrix build when `true`. |
+| `platforms` | `[]string` | Overrides `platforms` when non-empty. |
+| `exact_name` | `bool` | Enables `exact_name` when `true`. |
+| `tags` | `[]string` | Appends profile tags to base `tags`. |
+| `build_flags` | `[]string` | Appends profile flags to base `build_flags`. |
+
+---
+
+### 6. Development Watcher (`dev.watch`)
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `delay_ms` | `int` | `500` | Debounce window in milliseconds before rebuilding after file changes. |
+| `include_exts` | `[]string` | `["go","html","tpl","env","yaml"]` | File extensions that trigger a rebuild (leading dot optional). |
+| `exclude_dirs` | `[]string` | `["bin","tmp","vendor","node_modules",".git","assets","testdata"]` | Directory names or relative paths skipped by the watcher. |
+| `exclude_files` | `[]string` | `[".craft.yaml"]` | Filenames or suffixes ignored by the watcher. |
+
+---
+
+### 7. Asset Minifier (`minify`)
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `enabled` | `bool` | `false` | Enables minification before compilation. |
+| `dirs` | `[]string` | `[]` | Source directories to mirror into `<dir>_min`. |
+| `extensions` | `[]string` | `[".html",".css",".js",".json",".svg"]` | File types compressed; all other files in `dirs` are streamed verbatim via `io.Copy`. |
+
+---
+
+### 8. Lifecycle Hooks (`scripts`) & Custom Tasks (`commands`)
+
+- **`scripts`**: Supports `pre_build`, `post_build`, `pre_run`, and `post_run`. Each accepts any valid task format (string, step array, OS map, `$` reference).
+- **`commands`**: User-defined tasks executed via `craft task <name>` / `craft t <name>` (and globally via `craft task -g <project> <name>`). See the [Task Runner Guide](#core-features/task-runner) for full syntax, macros, and global tasks.
+
+---
+
+## Related Guides
+
+- [CLI Reference](#cli-reference) — Flag overrides and command usage.
+- [Task Runner Guide](#core-features/task-runner) — Tasks, macros, hooks, and `craft global`.
+- [Toolchain Isolation](#core-features/toolchain) — Pinning and verifying Go versions.

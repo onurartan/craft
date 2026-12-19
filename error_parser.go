@@ -1,60 +1,84 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/pterm/pterm"
 )
 
-// PrintParsedError takes a raw Go compiler error string, parses it, and prints it elegantly.
-func PrintParsedError(platform string, rawError string) {
+// goErrorLineRe matches compiler diagnostics such as "file.go:12:4: msg" or "C:\dir\file.go:12: msg".
+var goErrorLineRe = regexp.MustCompile(`^(.+?\.go):(\d+)(?::\d+)?:?\s*(.*)$`)
+
+// PrintParsedError intercepts raw Go compiler output and writes structured diagnostics to stderr.
+func PrintParsedError(platform, rawError string) {
 	if flagVerbose {
-		pterm.Printf("%s\n", pterm.FgDarkGray.Sprint("--- RAW GO OUTPUT ---"))
-		pterm.Println(rawError)
-		pterm.Printf("%s\n\n", pterm.FgDarkGray.Sprint("---------------------"))
+		pterm.Error.Printf("Raw Build Error [%s]:\n%s\n", platform, rawError)
+		return
 	}
 
-	// Print a sleek error header
-	pterm.Printf("%s %s\n",
-		pterm.NewStyle(pterm.FgRed, pterm.Bold).Sprint("✖ Build Failed"),
-		pterm.FgDarkGray.Sprintf("[%s]", platform),
-	)
-
-	// Regex to match ".\file.go:line:col: message" or "/path/to/file.go:line: message"
-	re := regexp.MustCompile(`(?m)^([a-zA-Z0-9_\-\.\/\\]+\.go):(\d+)(?::\d+)?:?\s*(.*)$`)
-
-	matches := re.FindAllStringSubmatch(rawError, -1)
-	if len(matches) == 0 {
-		// If we couldn't parse the exact file/line, just print the raw error cleaned up
-		cleaned := strings.TrimSpace(strings.ReplaceAll(rawError, "# github.com/onurartan/craft", ""))
-		lines := strings.Split(cleaned, "\n")
-		for _, line := range lines {
-			if strings.TrimSpace(line) != "" {
-				pterm.Printf("  %s %s\n", pterm.FgRed.Sprint("│"), pterm.FgLightRed.Sprint(strings.TrimSpace(line)))
-			}
-		}
+	useColor := isWriterTTY(stderrWriter) && pterm.PrintColor
+	fmt.Fprintln(stderrWriter)
+	if useColor {
+		fmt.Fprintf(stderrWriter, "%s %s %s\n",
+			pterm.FgRed.Sprint("✖"),
+			pterm.NewStyle(pterm.FgLightRed, pterm.Bold).Sprint("Build Failed"),
+			pterm.FgDarkGray.Sprintf("[%s]", platform),
+		)
 	} else {
-		// Iterate over matched errors
-		for _, match := range matches {
-			file := match[1]
-			line := match[2]
-			msg := match[3]
+		fmt.Fprintf(stderrWriter, "✖ Build Failed [%s]\n", platform)
+	}
 
-			pterm.Printf("  %s %s\n", pterm.FgRed.Sprint("↳"), pterm.FgLightWhite.Sprintf("%s:%s", file, line))
-			pterm.Printf("    %s\n", pterm.FgLightRed.Sprint(msg))
+	for _, rawLine := range strings.Split(strings.TrimSpace(rawError), "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" || strings.HasPrefix(trimmed, "# ") {
+			continue
+		}
 
-			// Actionable hints
-			if strings.Contains(msg, "missing go.sum entry") || strings.Contains(msg, "no required module provides") || strings.Contains(msg, "no required module") {
-				pterm.Printf("    %s Run 'craft build' again to auto-install or 'craft tidy'.\n", pterm.FgLightYellow.Sprint("Hint:"))
+		if match := goErrorLineRe.FindStringSubmatch(trimmed); match != nil {
+			file, line, msg := match[1], match[2], match[3]
+			if useColor {
+				fmt.Fprintf(stderrWriter, "  %s %s\n", pterm.FgRed.Sprint("↳"), pterm.FgLightWhite.Sprintf("%s:%s", file, line))
+				fmt.Fprintf(stderrWriter, "    %s\n", pterm.FgLightRed.Sprint(msg))
+			} else {
+				fmt.Fprintf(stderrWriter, "  ↳ %s:%s\n", file, line)
+				fmt.Fprintf(stderrWriter, "    %s\n", msg)
 			}
-			if strings.Contains(msg, "undefined:") {
-				pterm.Printf("    %s Did you misspell the variable or forget an import?\n", pterm.FgLightYellow.Sprint("Hint:"))
+
+			hint := ""
+			switch {
+			case strings.Contains(msg, "missing go.sum entry") || strings.Contains(msg, "no required module"):
+				hint = "Run 'craft tidy' or 'craft sync' to resolve missing modules."
+			case strings.Contains(msg, "undefined:"):
+				hint = "Check for typos or a missing import."
+			case strings.Contains(msg, "syntax error:"):
+				hint = fmt.Sprintf("Check for missing commas, brackets, or typos around line %s.", line)
 			}
-			if strings.Contains(msg, "syntax error:") {
-				pterm.Printf("    %s Check for missing commas, brackets, or typos around line %s.\n", pterm.FgLightYellow.Sprint("Hint:"), line)
+			if hint != "" {
+				if useColor {
+					fmt.Fprintf(stderrWriter, "    %s %s\n", pterm.FgLightYellow.Sprint("Hint:"), hint)
+				} else {
+					fmt.Fprintf(stderrWriter, "    Hint: %s\n", hint)
+				}
+			}
+			continue
+		}
+
+		// Preserve indented continuation lines (e.g. have/want interface details) and non-.go diagnostics.
+		if strings.HasPrefix(rawLine, "\t") || strings.HasPrefix(rawLine, "  ") {
+			if useColor {
+				fmt.Fprintf(stderrWriter, "    %s\n", pterm.FgDarkGray.Sprint(trimmed))
+			} else {
+				fmt.Fprintf(stderrWriter, "    %s\n", trimmed)
+			}
+		} else {
+			if useColor {
+				fmt.Fprintf(stderrWriter, "  %s %s\n", pterm.FgRed.Sprint("│"), pterm.FgLightRed.Sprint(trimmed))
+			} else {
+				fmt.Fprintf(stderrWriter, "  │ %s\n", trimmed)
 			}
 		}
 	}
-	pterm.Println()
+	fmt.Fprintln(stderrWriter)
 }

@@ -9,10 +9,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,28 +24,47 @@ import (
 // --- Internal Helpers ---
 
 // BuildGoCommand creates an exec.Cmd for the 'go' tool, automatically
-// injecting the isolated toolchain environment if configured.
+// injecting the isolated toolchain binary and environment if configured.
 func BuildGoCommand(cmdName GoCommand, args ...string) (*exec.Cmd, error) {
-	fullArgs := append([]string{string(cmdName)}, args...)
-	cmd := exec.Command("go", fullArgs...)
-	env, err := GetToolchainEnv()
+	return BuildGoCommandInDir("", cmdName, args...)
+}
+
+// BuildGoCommandInDir creates an exec.Cmd for 'go' resolved against workDir.
+func BuildGoCommandInDir(workDir string, cmdName GoCommand, args ...string) (*exec.Cmd, error) {
+	tc, err := ResolveToolchain(workDir)
 	if err != nil {
-		pterm.Error.Println(err.Error())
 		return nil, err
 	}
-	if env != nil {
-		cmd.Env = env
+	fullArgs := append([]string{string(cmdName)}, args...)
+	cmd := exec.Command(tc.GoBinary, fullArgs...)
+	if tc.Env != nil {
+		cmd.Env = tc.Env
 	}
 	return cmd, nil
 }
 
 var isTestEnv bool
 
+// ExecuteGoPassthrough runs any native 'go' subcommand with stdio attached directly,
+// respecting the project's pinned toolchain.
+func ExecuteGoPassthrough(args ...string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	cmd, err := BuildGoCommand(GoCommand(args[0]), args[1:]...)
+	if err != nil {
+		return err
+	}
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	return cmd.Run()
+}
+
 func RunGoCommand(spinnerMsg, successMsg, failMsg string, cmdName GoCommand, args ...string) ([]byte, error) {
 	var spinner *pterm.SpinnerPrinter
 	if !isTestEnv {
 		spinner, _ = pterm.DefaultSpinner.Start(spinnerMsg)
-		time.Sleep(300 * time.Millisecond)
 	}
 
 	cmd, err := BuildGoCommand(cmdName, args...)
@@ -68,58 +89,55 @@ func RunGoCommand(spinnerMsg, successMsg, failMsg string, cmdName GoCommand, arg
 	return out, nil
 }
 
-func ResolvePackageAlias(pkg string) string {
-	if strings.HasPrefix(pkg, "gh:") {
-		return strings.Replace(pkg, "gh:", "github.com/", 1)
-	} else if strings.HasPrefix(pkg, "gl:") {
-		return strings.Replace(pkg, "gl:", "gitlab.com/", 1)
-	} else if strings.HasPrefix(pkg, "bb:") {
-		return strings.Replace(pkg, "bb:", "bitbucket.org/", 1)
-	} else if strings.HasPrefix(pkg, "x:") {
-		return strings.Replace(pkg, "x:", "golang.org/x/", 1)
-	} else if strings.HasPrefix(pkg, "in:") {
-		return strings.Replace(pkg, "in:", "gopkg.in/", 1)
-	}
-	return pkg
-}
-
 func ExecuteCleanProcess(forceGoCache bool, cleanAllTemps bool) error {
 	prepareEngine()
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Project Cleanup"))
+	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Clean"))
 
-	spinner, _ := pterm.DefaultSpinner.Start(fmt.Sprintf("Purging output directory: %s", pterm.FgCyan.Sprint(AppConfig.OutputDir)))
-	time.Sleep(300 * time.Millisecond)
+	startSpin := func(msg string) *pterm.SpinnerPrinter {
+		if isTestEnv {
+			return nil
+		}
+		s, _ := pterm.DefaultSpinner.Start(msg)
+		return s
+	}
+
+	spinner := startSpin(fmt.Sprintf("Removing output directory: %s", pterm.FgCyan.Sprint(AppConfig.OutputDir)))
 	if err := os.RemoveAll(AppConfig.OutputDir); err != nil {
-		spinner.Fail("Failed to purge output directory.")
-	} else {
-		spinner.Success("Binary artifacts removed.")
+		if spinner != nil {
+			spinner.Fail("Failed to remove output directory.")
+		}
+	} else if spinner != nil {
+		spinner.Success("Output directory removed.")
 	}
 
 	if forceGoCache {
-		spinner, _ = pterm.DefaultSpinner.Start("Purging global Go build cache...")
-		time.Sleep(300 * time.Millisecond)
+		spinner = startSpin("Clearing Go build cache...")
 		cmd, err := BuildGoCommand(GoCmdClean, "-cache")
 		if err != nil {
-			spinner.Fail("Toolchain error")
+			if spinner != nil {
+				spinner.Fail("Toolchain error")
+			}
 			return err
 		}
 		if err := cmd.Run(); err != nil {
-			spinner.Warning("Go cache clean failed.")
-		} else {
-			spinner.Success("Global build cache cleared.")
+			if spinner != nil {
+				spinner.Warning("Failed to clear Go build cache.")
+			}
+		} else if spinner != nil {
+			spinner.Success("Go build cache cleared.")
 		}
 	}
 
-	spinner, _ = pterm.DefaultSpinner.Start("Purging downloaded toolchain archives...")
-	time.Sleep(300 * time.Millisecond)
+	spinner = startSpin("Clearing toolchain archive cache...")
 	if err := os.RemoveAll(GetToolchainCacheDir()); err != nil {
-		spinner.Warning("Could not purge toolchain archives.")
-	} else {
-		spinner.Success("Toolchain archives cleared.")
+		if spinner != nil {
+			spinner.Warning("Could not clear toolchain archives.")
+		}
+	} else if spinner != nil {
+		spinner.Success("Toolchain archive cache cleared.")
 	}
 
-	spinner, _ = pterm.DefaultSpinner.Start("Sweeping temporary dev artifacts...")
-	time.Sleep(300 * time.Millisecond)
+	spinner = startSpin("Removing temporary dev binaries...")
 	tmpDir := os.TempDir()
 	files, err := os.ReadDir(tmpDir)
 	zombieCount := 0
@@ -142,64 +160,189 @@ func ExecuteCleanProcess(forceGoCache bool, cleanAllTemps bool) error {
 	if cleanAllTemps {
 		targetDesc = "globally"
 	}
-	spinner.Success(fmt.Sprintf("Removed %s temporary artifacts %s.", pterm.FgMagenta.Sprint(zombieCount), targetDesc))
+	if spinner != nil {
+		spinner.Success(fmt.Sprintf("Removed %s temporary files %s.", pterm.FgMagenta.Sprint(zombieCount), targetDesc))
+	}
+
+	if cleanAllTemps {
+		spinner = startSpin("Clearing inline script cache...")
+		scriptCacheDir := filepath.Join(GetCraftHome(), string(CraftScriptCache))
+		if err := os.RemoveAll(scriptCacheDir); err != nil {
+			if spinner != nil {
+				spinner.Warning("Could not clear inline script cache.")
+			}
+		} else if spinner != nil {
+			spinner.Success("Inline script cache cleared.")
+		}
+	}
 
 	pterm.Println()
-	pterm.Success.Println("Cleanup sequence completed.")
+	pterm.Success.Println("Clean complete.")
 	return nil
 }
 
 func ExecuteDoctorProcess() error {
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ System Diagnostics"))
-
-	goVersion := pterm.FgLightRed.Sprint("Not Found")
-	cmd, err := BuildGoCommand(GoCmdVersion)
-	if err != nil {
-		pterm.Error.Println("Failed to validate toolchain")
-		return err
+	useColor := isWriterTTY(stderrWriter) && pterm.PrintColor
+	label := func(k string) string {
+		s := fmt.Sprintf("%-18s", k)
+		if useColor {
+			return pterm.FgDarkGray.Sprint(s)
+		}
+		return s
 	}
 
-	if out, err := cmd.Output(); err == nil {
-		parts := strings.Split(string(out), " ")
-		if len(parts) >= 3 {
-			ver := parts[2]
-			if strings.Compare(ver, "go1.21") < 0 {
-				goVersion = pterm.FgLightYellow.Sprintf("%s (Outdated)", ver)
-			} else {
-				goVersion = pterm.FgLightGreen.Sprint(ver)
+	header := "Doctor"
+	if useColor {
+		header = pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Doctor")
+	}
+	fmt.Fprintf(stderrWriter, "%s\n\n", header)
+
+	if ConfigExists() {
+		ConfigLoad()
+	}
+
+	cwd, _ := os.Getwd()
+	startDir := resolveStartDir(cwd, AppConfig.EntryPoint)
+
+	sysPath, sysVer, sysRoot := detectSystemGo()
+	sysText := "not found"
+	if sysVer != "" {
+		sysText = fmt.Sprintf("%s (%s)", sysVer, sysPath)
+		if isOutdatedGoVersion(sysVer) {
+			sysText += " [outdated]"
+		}
+	}
+
+	var warnings []string
+	var effectiveEnv []string
+	effectiveGoRoot := sysRoot
+	effectiveGoToolchain := os.Getenv("GOTOOLCHAIN")
+	if effectiveGoToolchain == "" {
+		effectiveGoToolchain = "auto (default)"
+	}
+
+	pinnedText := "none (system default)"
+	var pinnedGoVer string
+	if strings.TrimSpace(AppConfig.Toolchain) != "" {
+		normVer, err := NormalizeToolchainVersion(AppConfig.Toolchain)
+		if err != nil {
+			pinnedText = fmt.Sprintf("%s (invalid)", AppConfig.Toolchain)
+			warnings = append(warnings, err.Error())
+		} else {
+			pinnedGoVer = normVer
+			targetDir := filepath.Join(GetToolchainDir(), pinnedGoVer)
+			switch {
+			case isToolchainInstalled(targetDir):
+				pinnedText = fmt.Sprintf("%s (installed at %s)", pinnedGoVer, targetDir)
+				effectiveGoRoot = targetDir
+				effectiveGoToolchain = "local"
+				effectiveEnv = BuildToolchainEnvForDir(targetDir, os.Environ()).Env
+			case (sysVer == pinnedGoVer || stripGoExperiment(sysVer) == pinnedGoVer) && sysRoot != "":
+				pinnedText = fmt.Sprintf("%s (using system Go)", pinnedGoVer)
+				effectiveGoRoot = sysRoot
+				effectiveGoToolchain = "local"
+				effectiveEnv = BuildToolchainEnvForDir(sysRoot, os.Environ()).Env
+			default:
+				pinnedText = fmt.Sprintf("%s (not installed)", pinnedGoVer)
+				effectiveGoToolchain = "local (pending install)"
+				warnings = append(warnings, fmt.Sprintf("pinned toolchain %s is not installed (run 'craft toolchain install %s')", pinnedGoVer, pinnedGoVer))
+			}
+
+			if sysVer != "" && sysVer != pinnedGoVer && stripGoExperiment(sysVer) != pinnedGoVer {
+				warnings = append(warnings, fmt.Sprintf("system Go (%s) differs from pinned toolchain (%s)", sysVer, pinnedGoVer))
 			}
 		}
 	}
-	pterm.Printf("%s %s\n", pterm.FgDarkGray.Sprint(fmt.Sprintf("%-20s", "Go Toolchain:")), goVersion)
 
-	pterm.Printf("%s %s\n", pterm.FgDarkGray.Sprint(fmt.Sprintf("%-20s", "Host Context:")), pterm.FgLightCyan.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH))
-
-	configState := pterm.FgLightRed.Sprint("Missing")
-	if ConfigExists() {
-		ConfigLoad()
-		if AppConfig.Name == "" {
-			configState = pterm.FgLightYellow.Sprint("Incomplete")
+	modFile, modVer := findGoModInfo(startDir)
+	modText := "none"
+	if modFile != "" {
+		if modVer != "" {
+			modText = fmt.Sprintf("%s (%s)", modVer, displayCompatFile(modFile, cwd))
 		} else {
-			configState = pterm.FgLightGreen.Sprintf("Active (%s)", AppConfig.Name)
+			modText = fmt.Sprintf("unspecified (%s)", displayCompatFile(modFile, cwd))
+		}
+		if pinnedGoVer != "" && modVer != "" && version.Compare(modVer, pinnedGoVer) > 0 {
+			warnings = append(warnings, fmt.Sprintf("%s requires %s, but %s pins %s", displayCompatFile(modFile, cwd), modVer, ConfigFileName, pinnedGoVer))
 		}
 	}
-	pterm.Printf("%s %s\n", pterm.FgDarkGray.Sprint(fmt.Sprintf("%-20s", "Craft Config:")), configState)
+
+	workText := "none"
+	if goworkEnv := strings.TrimSpace(os.Getenv("GOWORK")); strings.EqualFold(goworkEnv, "off") {
+		workText = "off (GOWORK=off)"
+	} else if workFile, workVer := findGoWorkInfo(startDir); workFile != "" {
+		if workVer != "" {
+			workText = fmt.Sprintf("%s (%s)", workVer, displayCompatFile(workFile, cwd))
+		} else {
+			workText = fmt.Sprintf("unspecified (%s)", displayCompatFile(workFile, cwd))
+		}
+		if pinnedGoVer != "" && workVer != "" && version.Compare(workVer, pinnedGoVer) > 0 {
+			warnings = append(warnings, fmt.Sprintf("%s requires %s, but %s pins %s", displayCompatFile(workFile, cwd), workVer, ConfigFileName, pinnedGoVer))
+		}
+	}
+
+	envForPath := os.Environ()
+	if effectiveEnv != nil {
+		envForPath = effectiveEnv
+	}
+	gopath := resolvedGOPATH(envForPath)
+	if gopath != "" && effectiveGoRoot != "" && sameProjectPath(gopath, effectiveGoRoot) {
+		warnings = append(warnings, fmt.Sprintf("GOPATH (%s) equals GOROOT (%s)", gopath, effectiveGoRoot))
+	}
+
+	configState := "missing"
+	if ConfigExists() {
+		if AppConfig.Name == "" {
+			configState = "incomplete"
+		} else {
+			configState = fmt.Sprintf("active (%s)", AppConfig.Name)
+		}
+	}
+
+	fmt.Fprintf(stderrWriter, "%s %s/%s\n", label("Platform:"), runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("Config:"), configState)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("System Go:"), sysText)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("Craft Toolchain:"), pinnedText)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("go.mod:"), modText)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("go.work:"), workText)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("GOTOOLCHAIN:"), effectiveGoToolchain)
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("GOROOT:"), nonEmptyOr(effectiveGoRoot, "-"))
+	fmt.Fprintf(stderrWriter, "%s %s\n", label("GOPATH:"), nonEmptyOr(gopath, "-"))
 
 	if runtime.GOOS == "linux" {
-		watchLimit := pterm.FgLightGreen.Sprint("Standard")
+		watchLimit := "standard"
 		if data, err := os.ReadFile("/proc/sys/fs/inotify/max_user_watches"); err == nil {
 			limit := strings.TrimSpace(string(data))
 			if limit == "8192" {
-				watchLimit = pterm.FgLightYellow.Sprintf("%s (Increase recommended for Hot-Reload)", limit)
+				watchLimit = fmt.Sprintf("%s (increase recommended for hot-reload)", limit)
 			} else {
-				watchLimit = pterm.FgLightGreen.Sprint(limit)
+				watchLimit = limit
 			}
 		}
-		pterm.Printf("%s %s\n", pterm.FgDarkGray.Sprint(fmt.Sprintf("%-20s", "Inotify Limit:")), watchLimit)
+		fmt.Fprintf(stderrWriter, "%s %s\n", label("Inotify Limit:"), watchLimit)
 	}
 
-	pterm.Println()
+	if len(warnings) > 0 {
+		fmt.Fprintln(stderrWriter)
+		for _, w := range warnings {
+			if useColor {
+				fmt.Fprintf(stderrWriter, "%s %s\n", pterm.FgLightYellow.Sprint("warning:"), w)
+			} else {
+				fmt.Fprintf(stderrWriter, "warning: %s\n", w)
+			}
+		}
+		fmt.Fprintln(stderrWriter, "hint: set GODEBUG=toolchaintrace=1 to trace Go toolchain selection")
+	}
+
+	fmt.Fprintln(stderrWriter)
 	return nil
+}
+
+func nonEmptyOr(v, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return v
 }
 
 // GO TOOLCHAIN WRAPPERS
@@ -212,10 +355,8 @@ func formatGoLogs(raw []byte, isError bool) {
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	pterm.Println()
 
-	// prefixColor := pterm.FgCyan
 	prefixColor := pterm.FgCyan
 	if isError {
-		// prefixColor = pterm.FgRed
 		prefixColor = pterm.FgRed
 	}
 
@@ -251,8 +392,23 @@ func formatGoLogs(raw []byte, isError bool) {
 	pterm.Println()
 }
 
-func ExecuteTidyProcess() error {
-	_, err := RunGoCommand("Synchronizing modules...", "Modules synchronized", "Module synchronization failed", GoCmdMod, "tidy")
+func isOutdatedGoVersion(ver string) bool {
+	trimmed := strings.TrimPrefix(ver, "go")
+	parts := strings.Split(trimmed, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return major < 1 || (major == 1 && minor < 21)
+}
+
+func ExecuteTidyProcess(args ...string) error {
+	tidyArgs := append([]string{"tidy"}, args...)
+	_, err := RunGoCommand("Synchronizing modules...", "Modules synchronized", "Module synchronization failed", GoCmdMod, tidyArgs...)
 	return err
 }
 
@@ -301,6 +457,11 @@ func ExecuteTestProcess(args ...string) error {
 		args = []string{"./..."}
 	}
 
+	// Stream directly when verbose/JSON flags are passed so live test output is preserved.
+	if flagVerbose || hasAnyFlag(args, "-v", "-json", "-bench") {
+		return ExecuteGoPassthrough(append([]string{string(GoCmdTest)}, args...)...)
+	}
+
 	out, err := RunGoCommand(
 		fmt.Sprintf("Executing test suites (%s)...", strings.Join(args, " ")),
 		"All tests passed",
@@ -320,71 +481,33 @@ func ExecuteTestProcess(args ...string) error {
 	return nil
 }
 
+func hasAnyFlag(args []string, flags ...string) bool {
+	for _, a := range args {
+		for _, f := range flags {
+			if a == f || strings.HasPrefix(a, f+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func ExecuteGenerateProcess(args ...string) error {
 	if len(args) == 0 {
 		args = []string{"./..."}
 	}
-	spinner, _ := pterm.DefaultSpinner.Start(fmt.Sprintf("Running code generation (%s)...", strings.Join(args, " ")))
-	time.Sleep(300 * time.Millisecond)
-
-	cmd, err := BuildGoCommand(GoCmdGenerate, args...)
-	if err != nil {
-		spinner.Fail("Toolchain error")
-		return err
-	}
-	out, err := cmd.CombinedOutput()
-
-	if err != nil {
-		spinner.Fail("Code generation failed")
-		formatGoLogs(out, true)
-		return err
-	}
-
-	spinner.Success("Code generation completed")
-	return nil
-}
-
-func ExecuteInstallProcess(args []string) error {
-	prepareEngine()
-
-	if len(args) == 0 {
-		_, err := RunGoCommand(pterm.FgGray.Sprint("Installing local binary to system..."), fmt.Sprintf("Binary installed to GOBIN as '%s'", pterm.FgWhite.Sprint(AppConfig.Name)), "Installation failed", GoCmdInstall, AppConfig.EntryPoint)
-		return err
-	}
-
-	var resolvedPackages []string
-	for _, pkg := range args {
-		pkg = ResolvePackageAlias(pkg)
-		if !strings.Contains(pkg, "@") && !strings.HasPrefix(pkg, ".") {
-			pkg = pkg + "@latest"
-		}
-		resolvedPackages = append(resolvedPackages, pkg)
-	}
-
-	_, err := RunGoCommand(pterm.FgGray.Sprintf("Installing %s globally...", pterm.FgWhite.Sprint(strings.Join(resolvedPackages, ", "))), "Packages installed globally", "Failed to install packages", GoCmdInstall, resolvedPackages...)
+	_, err := RunGoCommand(
+		fmt.Sprintf("Running code generation (%s)...", strings.Join(args, " ")),
+		"Code generation completed",
+		"Code generation failed",
+		GoCmdGenerate,
+		args...,
+	)
 	return err
 }
 
-func ExecuteAddProcess(packages []string) error {
-	if len(packages) == 0 {
-		return fmt.Errorf("no packages provided")
-	}
-
-	var resolvedPackages []string
-	for _, pkg := range packages {
-		resolvedPackages = append(resolvedPackages, ResolvePackageAlias(pkg))
-	}
-
-	_, err := RunGoCommand(pterm.FgGray.Sprintf("Adding packages (%s)...", pterm.FgWhite.Sprint(strings.Join(resolvedPackages, " "))), "Packages downloaded successfully", "Failed to add packages", GoCmdGet, resolvedPackages...)
-	if err != nil {
-		return err
-	}
-
-	return ExecuteTidyProcess()
-}
-
 func ExecuteCheckProcess() error {
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Validation Suite"))
+	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Check"))
 	hasError := false
 
 	if err := ExecuteFmtProcess(); err != nil {
@@ -399,176 +522,35 @@ func ExecuteCheckProcess() error {
 
 	pterm.Println()
 	if hasError {
-		pterm.Error.Println("Validation failed. Resolve the issues above before proceeding.")
-		os.Exit(1)
+		return fmt.Errorf("check failed; resolve the issues above before proceeding")
 	}
 
-	pterm.Success.Println("Project is healthy and ready for production.")
+	pterm.Success.Println("All checks passed.")
 	return nil
 }
 
-func ExecuteRemoveProcess(packages []string) error {
-	if len(packages) == 0 {
-		return fmt.Errorf("no packages provided")
+func scriptCacheID(absScript string) string {
+	normalized := filepath.Clean(absScript)
+	if runtime.GOOS == string(OSWindows) {
+		normalized = strings.ToLower(normalized)
 	}
-
-	var resolvedPackages []string
-	for _, pkg := range packages {
-		pkg = ResolvePackageAlias(pkg)
-		if !strings.Contains(pkg, "@") {
-			pkg = pkg + "@none"
-		} else {
-			parts := strings.Split(pkg, "@")
-			pkg = parts[0] + "@none"
-		}
-		resolvedPackages = append(resolvedPackages, pkg)
-	}
-
-	displayNames := make([]string, len(packages))
-	for i, p := range packages {
-		displayNames[i] = strings.Split(p, "@")[0]
-	}
-
-	_, err := RunGoCommand(fmt.Sprintf("Removing packages (%s)...", strings.Join(displayNames, " ")), "Packages removed successfully", "Failed to remove packages", GoCmdGet, resolvedPackages...)
-	if err != nil {
-		return err
-	}
-
-	return ExecuteTidyProcess()
+	sum := sha256.Sum256([]byte(normalized))
+	return hex.EncodeToString(sum[:])
 }
 
-func getGoModDeps() map[string]string {
-	cmd, err := BuildGoCommand(GoCmdList, "-m", "all")
-	if err != nil {
-		return nil
+func inlineScriptToolchainKey(tc ToolchainEnv) string {
+	if tc.GOROOT != "" {
+		return tc.GOROOT + "|" + tc.GoBinary
 	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil
-	}
-
-	deps := make(map[string]string)
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines {
-		parts := strings.Fields(line)
-		if len(parts) >= 2 {
-			deps[parts[0]] = parts[1]
-		}
-	}
-	return deps
+	_, sysVer, sysRoot := detectSystemGo()
+	return sysVer + "|" + sysRoot + "|" + tc.GoBinary
 }
 
-func ExecuteSyncProcess() error {
-	spinner, _ := pterm.DefaultSpinner.Start("Synchronizing and downloading dependencies...")
-
-	// Track dependencies before sync
-	depsBefore := getGoModDeps()
-
-	// Step 1: Tidy
-	spinner.UpdateText("Resolving go.mod dependencies (Tidy)...")
-	cmd, err := BuildGoCommand(GoCmdMod, "tidy")
-	if err != nil {
-		spinner.Fail("Toolchain error")
-		return err
-	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		spinner.Fail("Failed to synchronize go.mod")
-		formatGoLogs(out, true)
-		return err
-	}
-
-	// Step 2: Download
-	spinner.UpdateText("Downloading missing modules...")
-	cmdDl, err := BuildGoCommand(GoCmdMod, "download")
-	if err != nil {
-		spinner.Fail("Toolchain error")
-		return err
-	}
-	out, err = cmdDl.CombinedOutput()
-	if err != nil {
-		spinner.Fail("Failed to download dependencies")
-		formatGoLogs(out, true)
-		return err
-	}
-
-	// Step 3: Verify
-	spinner.UpdateText("Verifying package checksums...")
-	cmdVf, err := BuildGoCommand(GoCmdMod, "verify")
-	if err != nil {
-		spinner.Fail("Toolchain error")
-		return err
-	}
-	out, err = cmdVf.CombinedOutput()
-	if err != nil {
-		spinner.Fail("Dependency verification failed")
-		formatGoLogs(out, true)
-		return err
-	}
-
-	// Track dependencies after sync
-	depsAfter := getGoModDeps()
-
-	spinner.Success("Project is fully synchronized")
-
-	// Calculate and display differences
-	if depsBefore != nil && depsAfter != nil {
-		var added, removed, updated []string
-
-		for mod, vAfter := range depsAfter {
-			// Skip the main project module itself (usually has no version or is tied to path)
-			if mod == AppConfig.Name || vAfter == "" {
-				continue
-			}
-			vBefore, exists := depsBefore[mod]
-			if !exists {
-				added = append(added, fmt.Sprintf("%s %s", mod, vAfter))
-			} else if vBefore != vAfter {
-				updated = append(updated, fmt.Sprintf("%s (%s -> %s)", mod, vBefore, vAfter))
-			}
-		}
-
-		for mod, vBefore := range depsBefore {
-			if mod == AppConfig.Name || vBefore == "" {
-				continue
-			}
-			if _, exists := depsAfter[mod]; !exists {
-				removed = append(removed, fmt.Sprintf("%s %s", mod, vBefore))
-			}
-		}
-
-		// Print summary in uv/npm style
-		if len(added) > 0 {
-			pterm.Println()
-			pterm.FgGreen.Printf("+ Added %d packages:\n", len(added))
-			for _, pkg := range added {
-				pterm.FgDarkGray.Printf("  %s\n", pkg)
-			}
-		}
-		if len(removed) > 0 {
-			if len(added) == 0 {
-				pterm.Println()
-			}
-			pterm.FgRed.Printf("- Removed %d packages:\n", len(removed))
-			for _, pkg := range removed {
-				pterm.FgDarkGray.Printf("  %s\n", pkg)
-			}
-		}
-		if len(updated) > 0 {
-			if len(added) == 0 && len(removed) == 0 {
-				pterm.Println()
-			}
-			pterm.FgCyan.Printf("~ Updated %d packages:\n", len(updated))
-			for _, pkg := range updated {
-				pterm.FgDarkGray.Printf("  %s\n", pkg)
-			}
-		}
-		if len(added) == 0 && len(removed) == 0 && len(updated) == 0 {
-			pterm.FgDarkGray.Println("  No dependency changes detected.")
-		}
-	}
-
-	return nil
+func inlineScriptContentHash(input []byte, tcKey string) string {
+	h := sha256.New()
+	h.Write(input)
+	h.Write([]byte("\x00" + tcKey + "\x00" + runtime.GOOS + "/" + runtime.GOARCH))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func ExecuteInlineScript(args []string) error {
@@ -578,72 +560,89 @@ func ExecuteInlineScript(args []string) error {
 		return err
 	}
 
-	pterm.Printf("%s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("▶ Running Inline Script"))
-
 	if _, err := os.Stat(absScript); os.IsNotExist(err) {
-		pterm.Error.Printf("Script file not found: %s\n", scriptFile)
-		return err
+		return fmt.Errorf("script file not found: %s", scriptFile)
 	}
 
 	input, err := os.ReadFile(absScript)
 	if err != nil {
-		pterm.Error.Println("Failed to read script")
+		return fmt.Errorf("failed to read script: %w", err)
+	}
+
+	tc, err := ResolveToolchain("")
+	if err != nil {
 		return err
 	}
 
-	// 1. Generate CacheID based on Normalized Absolute Path
-	hasher := sha256.New()
-	normalizedPath := strings.ToLower(filepath.Clean(absScript))
-	hasher.Write([]byte(normalizedPath))
-	cacheID := hex.EncodeToString(hasher.Sum(nil))
+	cacheID := scriptCacheID(absScript)
+	contentHash := inlineScriptContentHash(input, inlineScriptToolchainKey(tc))
 
-	// 2. Generate Content Hash based on file contents
-	contentHasher := sha256.New()
-	contentHasher.Write(input)
-	contentHash := hex.EncodeToString(contentHasher.Sum(nil))
-
-	homeDir, _ := os.UserHomeDir()
-	craftCacheDir := filepath.Join(homeDir, string(CraftHomeDir), string(CraftScriptCache))
+	craftCacheDir := filepath.Join(GetCraftHome(), string(CraftScriptCache))
 	scriptDir := filepath.Join(craftCacheDir, cacheID)
 	hashFile := filepath.Join(scriptDir, string(CraftContentHash))
-	targetScript := filepath.Join(scriptDir, filepath.Base(scriptFile))
+	targetScript := filepath.Join(scriptDir, "main.go")
+	binName := "script-bin"
+	if runtime.GOOS == string(OSWindows) {
+		binName += ".exe"
+	}
+	cachedBin := filepath.Join(scriptDir, binName)
 
-	os.MkdirAll(scriptDir, 0755)
-
-	// Touch directory to update modification time for GC
-	os.Chtimes(scriptDir, time.Now(), time.Now())
-
-	// Run passive GC asynchronously, skipping the active cacheID to prevent race conditions
-	go cleanOldScriptCaches(craftCacheDir, cacheID)
-
-	contentChanged := true
-	if existingHash, err := os.ReadFile(hashFile); err == nil {
-		if string(existingHash) == contentHash {
-			contentChanged = false
-		}
+	isNewDir := !pathExists(scriptDir)
+	if err := os.MkdirAll(scriptDir, 0755); err != nil {
+		return fmt.Errorf("failed to create script cache directory: %w", err)
 	}
 
-	if contentChanged {
-		pterm.Info.Println("Initializing secure sandbox environment...")
+	builtOK := false
+	defer func() {
+		// Only delete newly created cache directories on failure; keep existing go.mod/go.sum intact.
+		if !builtOK && isNewDir {
+			_ = os.RemoveAll(scriptDir)
+		}
+	}()
 
+	// Touch directory to update modification time for GC and sweep expired entries.
+	_ = os.Chtimes(scriptDir, time.Now(), time.Now())
+	cleanOldScriptCaches(craftCacheDir, cacheID)
+
+	needsRebuild := true
+	if existingHash, err := os.ReadFile(hashFile); err == nil && string(existingHash) == contentHash && pathExists(cachedBin) {
+		needsRebuild = false
+	}
+
+	goCmd := func(subArgs ...string) *exec.Cmd {
+		cmd := exec.Command(tc.GoBinary, subArgs...)
+		cmd.Dir = scriptDir
+		baseEnv := tc.Env
+		if baseEnv == nil {
+			baseEnv = os.Environ()
+		}
+		// Force host GOOS/GOARCH and GOTOOLCHAIN=local so cross-compile env vars cannot leak.
+		cmd.Env = setEnv(baseEnv,
+			"GOOS="+runtime.GOOS,
+			"GOARCH="+runtime.GOARCH,
+			"GOTOOLCHAIN=local",
+		)
+		return cmd
+	}
+
+	if needsRebuild {
 		if err := os.WriteFile(targetScript, input, 0644); err != nil {
-			pterm.Error.Printf("Failed to prepare script: %v\n", err)
-			return err
+			return fmt.Errorf("failed to prepare script: %w", err)
 		}
 
 		if _, err := os.Stat(filepath.Join(scriptDir, "go.mod")); os.IsNotExist(err) {
-			modCmd, _ := BuildGoCommand(GoCmdMod, "init", "craft-inline")
-			modCmd.Dir = scriptDir
-			modCmd.Run()
+			modCmd := goCmd(string(GoCmdMod), "init", "craft-inline")
+			if out, err := modCmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("failed to initialize script module: %w (%s)", err, strings.TrimSpace(string(out)))
+			}
 		}
 
 		var spinner *pterm.SpinnerPrinter
 		if !isTestEnv {
-			spinner, _ = pterm.DefaultSpinner.Start("Analyzing script dependencies...")
+			spinner, _ = pterm.DefaultSpinner.Start("Resolving script dependencies...")
 		}
 
-		tidyCmd, _ := BuildGoCommand(GoCmdMod, "tidy", "-v")
-		tidyCmd.Dir = scriptDir
+		tidyCmd := goCmd(string(GoCmdMod), "tidy", "-v")
 		stderr, err := tidyCmd.StderrPipe()
 		if err != nil {
 			if spinner != nil {
@@ -660,26 +659,26 @@ func ExecuteInlineScript(args []string) error {
 		}
 
 		scanner := bufio.NewScanner(stderr)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
 			if spinner != nil {
 				if strings.HasPrefix(line, "go: downloading ") {
-					pkg := strings.TrimPrefix(line, "go: downloading ")
-					spinner.UpdateText(fmt.Sprintf("Downloading %s", pkg))
+					spinner.UpdateText("Downloading " + strings.TrimPrefix(line, "go: downloading "))
 				} else if strings.HasPrefix(line, "go: finding module for package ") {
-					pkg := strings.TrimPrefix(line, "go: finding module for package ")
-					spinner.UpdateText(fmt.Sprintf("Resolving %s", pkg))
+					spinner.UpdateText("Resolving " + strings.TrimPrefix(line, "go: finding module for package "))
 				}
 			}
-			if strings.HasPrefix(line, "go: added ") {
-				pkg := strings.TrimPrefix(line, "go: added ")
-				if !isTestEnv {
-					pterm.Success.Printf("  Added %s\n", pkg)
-				}
+			if strings.HasPrefix(line, "go: added ") && !isTestEnv {
+				pterm.Success.Printf("  Added %s\n", strings.TrimPrefix(line, "go: added "))
 			}
 		}
 
 		if err := scanner.Err(); err != nil {
+			if tidyCmd.Process != nil {
+				_ = tidyCmd.Process.Kill()
+			}
+			_ = tidyCmd.Wait()
 			if spinner != nil {
 				spinner.Fail("Error reading dependency output")
 			}
@@ -688,30 +687,69 @@ func ExecuteInlineScript(args []string) error {
 
 		if err := tidyCmd.Wait(); err != nil {
 			if spinner != nil {
-				spinner.Fail("Dependency resolution failed! Please check your imports.")
+				spinner.Fail("Dependency resolution failed")
+			}
+			return fmt.Errorf("dependency resolution failed: %w", err)
+		}
+
+		if spinner != nil {
+			spinner.UpdateText("Compiling script...")
+		}
+
+		// Compile to a temp binary in scriptDir and atomically rename to avoid ETXTBSY on Linux.
+		tmpBin := filepath.Join(scriptDir, fmt.Sprintf(".script-bin-%d-%d", os.Getpid(), time.Now().UnixNano()))
+		if runtime.GOOS == string(OSWindows) {
+			tmpBin += ".exe"
+		}
+		defer os.Remove(tmpBin)
+
+		// Pass the explicit file name so scripts with "//go:build ignore" compile cleanly.
+		buildCmd := goCmd(string(GoCmdBuild), "-o", tmpBin, "main.go")
+		if out, err := buildCmd.CombinedOutput(); err != nil {
+			if spinner != nil {
+				spinner.Fail("Script compilation failed")
+			}
+			PrintParsedError(runtime.GOOS+"/"+runtime.GOARCH, string(out))
+			return errPrinted
+		}
+
+		if err := os.Rename(tmpBin, cachedBin); err != nil {
+			if spinner != nil {
+				spinner.Fail("Failed to install compiled script")
+			}
+			return fmt.Errorf("failed to replace cached script binary: %w", err)
+		}
+
+		if err := os.WriteFile(hashFile, []byte(contentHash), 0644); err != nil {
+			if spinner != nil {
+				spinner.Fail("Failed to save script cache metadata")
 			}
 			return err
 		}
-
-		os.WriteFile(hashFile, []byte(contentHash), 0644)
 		if spinner != nil {
-			spinner.Success("Environment ready and dependencies cached")
+			spinner.Success("Script ready")
 		}
-		pterm.Println()
-	} else {
-		pterm.Success.Printf("Using cached execution environment...\n\n")
 	}
 
-	runCmd, err := BuildGoCommand(GoCmdRun, append([]string{filepath.Base(scriptFile)}, args[1:]...)...)
-	if err != nil {
-		return err
+	builtOK = true
+
+	UI.PrintRunStatus("Running", formatDisplayPath(scriptFile), runDoneStyle)
+
+	// Strip a single leading "--" separator (e.g. "craft run --script app.go -- --flag")
+	// so flags after "--" reach the script's flag parser cleanly.
+	scriptArgs := args[1:]
+	if len(scriptArgs) > 0 && scriptArgs[0] == "--" {
+		scriptArgs = scriptArgs[1:]
 	}
-	runCmd.Dir = scriptDir
+
+	// Run the compiled binary in the caller's actual working directory so relative
+	// file reads/writes, os.Getwd(), stdio, and exit codes behave naturally.
+	runCmd := exec.Command(cachedBin, scriptArgs...)
 	runCmd.Stdout = os.Stdout
 	runCmd.Stderr = os.Stderr
 	runCmd.Stdin = os.Stdin
 
-	return runCmd.Run()
+	return runForegroundCmd(runCmd)
 }
 
 func cleanOldScriptCaches(cacheDir string, activeCacheID string) {

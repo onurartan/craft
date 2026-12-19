@@ -3,23 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Craft - The Modern Go Build Utility & Package Manager</title>
+  <title>Craft — Go Build Tool & Task Runner</title>
 
+  <!-- Prevent theme flash before first paint -->
+  <script>
+    (function () {
+      const saved = localStorage.getItem('craft-theme') || 'system';
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = saved === 'dark' || (saved === 'system' && prefersDark);
+      document.documentElement.classList.toggle('dark', isDark);
+    })();
+  </script>
+
+  <script src="i18n.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-
-  <!-- Prism Syntax Highlighting -->
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-yaml.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-makefile.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-go.min.js"></script>
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <script>
     tailwind.config = {
@@ -30,22 +33,13 @@
             sans: ["Inter", "sans-serif"],
             mono: ['"JetBrains Mono"', "monospace"],
           },
-          colors: {
-            background: '#000000',
-            surface: '#0A0A0A',
-            border: 'rgba(255, 255, 255, 0.08)',
-            craft: {
-              primary: '#EDEDED',
-              secondary: '#888888',
-            }
-          },
           animation: {
-            'glow-pulse': 'glow-pulse 4s ease-in-out infinite alternate',
+            'glow-pulse': 'glow-pulse 5s ease-in-out infinite alternate',
           },
           keyframes: {
             'glow-pulse': {
-              '0%': { opacity: '0.3', transform: 'scale(0.95)' },
-              '100%': { opacity: '0.6', transform: 'scale(1.05)' },
+              '0%': { opacity: '0.35', transform: 'translate(-50%, -50%) scale(0.96)' },
+              '100%': { opacity: '0.6', transform: 'translate(-50%, -50%) scale(1.04)' },
             }
           }
         },
@@ -53,218 +47,362 @@
     };
   </script>
   <style>
-    body {
-      background-color: #000;
-      color: #ededed;
-      -webkit-font-smoothing: antialiased;
+    :root {
+      --bg-page: #fafafa;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f4f4f5;
+      --bg-code: #141416;
+      --bg-nav: rgba(250, 250, 250, 0.84);
+      --border-subtle: rgba(0, 0, 0, 0.08);
+      --border-hover: rgba(0, 0, 0, 0.16);
+      --text-primary: #111113;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
     }
-    ::selection { background: rgba(255,255,255,0.15); color: #fff; }
+
+    html.dark {
+      --bg-page: #0d0d0f;
+      --bg-surface: #151517;
+      --bg-elevated: #1b1b1e;
+      --bg-code: #101012;
+      --bg-nav: rgba(13, 13, 15, 0.82);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.16);
+      --text-primary: #ededed;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+    }
+
+    [x-cloak] { display: none !important; }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    ::selection { background: rgba(161, 161, 170, 0.25); }
+
+    .site-nav {
+      background-color: var(--bg-nav);
+      border-bottom: 1px solid var(--border-subtle);
+    }
 
     .glass-panel {
-      background: #0A0A0A;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    
-    .glow-effect {
-      box-shadow: 0 0 60px -15px rgba(255, 255, 255, 0.15);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      transition: border-color 0.25s ease, background-color 0.2s ease, box-shadow 0.25s ease;
     }
 
-    /* Prism Overrides */
-    pre[class*="language-"] {
-      background: transparent !important;
-      margin: 0 !important;
-      padding: 1.25rem !important;
-      border: none !important;
-      text-shadow: none !important;
+    .glass-panel:hover {
+      border-color: var(--border-hover);
     }
-    code[class*="language-"] {
-      text-shadow: none !important;
-      font-family: "JetBrains Mono", monospace !important;
-      font-size: 0.82rem !important;
-      color: #888;
+
+    .code-surface {
+      background-color: var(--bg-code);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #d4d4d8;
     }
+
+    .glow-effect {
+      box-shadow: 0 18px 48px -24px rgba(0, 0, 0, 0.14);
+    }
+    html.dark .glow-effect {
+      box-shadow: 0 20px 60px -24px rgba(0, 0, 0, 0.65);
+    }
+
+    .hero-gradient {
+      background-image: linear-gradient(110deg, #0284c7 0%, #2563eb 48%, #7c3aed 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    html.dark .hero-gradient {
+      background-image: linear-gradient(110deg, #22d3ee 0%, #38bdf8 38%, #60a5fa 68%, #a78bfa 100%);
+    }
+
+    .text-sec { color: var(--text-secondary); }
+    .text-mut { color: var(--text-muted); }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.25); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(161, 161, 170, 0.4); }
   </style>
 </head>
-<body class="selection:bg-white/20 selection:text-white">
+<body x-data="siteControl()" x-init="init()">
 
   <!-- Navbar -->
-  <nav class="fixed top-0 w-full z-50 bg-black/60 backdrop-blur-lg border-b border-white/5 transition-all duration-300">
+  <nav class="site-nav fixed top-0 w-full z-50 backdrop-blur-lg">
     <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-      <div class="font-bold tracking-tight text-lg text-white cursor-pointer hover:opacity-80 transition-opacity" onclick="window.scrollTo(0, 0)">
-        Craft
+      <div class="flex items-center gap-2.5 cursor-pointer hover:opacity-80 transition-opacity" onclick="window.scrollTo(0, 0)">
+        <span class="font-bold tracking-tight text-lg text-zinc-900 dark:text-white">Craft</span>
+        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded border border-zinc-300/80 dark:border-white/10 text-zinc-600 dark:text-zinc-400">v1.0.0</span>
       </div>
-      <div class="hidden md:flex space-x-8 text-[13px] font-medium text-[#888]">
-        <a href="#features" class="hover:text-white transition-colors duration-300">Features</a>
-        <a href="#explorer" class="hover:text-white transition-colors duration-300">Configuration</a>
-        <a href="docs.html" class="hover:text-white transition-colors duration-300">Documentation</a>
+
+      <div class="hidden md:flex items-center space-x-7 text-[13px] font-medium text-sec">
+        <a href="#features" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.nav.features')">Features</a>
+        <a href="#workflows" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.nav.workflows')">Workflows</a>
+        <a href="#explorer" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.nav.configuration')">Configuration</a>
+        <a href="docs.html" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.nav.docs')">Docs</a>
+        <a href="docs.html#changelog" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.nav.changelog')">Changelog</a>
       </div>
-      <div class="flex items-center gap-4">
-        <a href="docs.html" class="hidden md:inline-block text-[13px] font-medium text-white hover:text-gray-300 transition-colors">Read Docs</a>
-        <a href="https://github.com/onurartan/craft" target="_blank" class="group flex items-center gap-2 text-[13px] px-4 py-1.5 rounded-md bg-white text-black font-semibold hover:bg-gray-200 transition-all duration-300">
-          GitHub
+
+      <div class="flex items-center gap-2">
+        <a href="docs.html" class="hidden sm:inline-flex items-center text-[13px] font-medium px-3 py-1.5 rounded-md text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-white/5 transition-colors" x-text="t('home.nav.readDocs')">
+          Read Docs
+        </a>
+
+        <!-- Language Dropdown -->
+        <div class="relative" @click.outside="langMenuOpen = false">
+          <button @click="langMenuOpen = !langMenuOpen; menuOpen = false"
+                  type="button"
+                  :aria-label="t('lang.label')"
+                  :title="t('lang.label')"
+                  class="h-9 px-2.5 rounded-lg border border-zinc-200 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] hover:bg-zinc-100 dark:hover:bg-white/10 text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5 text-xs font-medium transition-colors">
+            <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
+            </svg>
+            <span class="font-mono text-[11px]" x-text="langShort()">EN</span>
+          </button>
+
+          <div x-show="langMenuOpen" x-cloak x-transition.origin.top.right
+               class="absolute right-0 mt-2 w-40 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#1a1a1d] shadow-xl py-1.5 text-[13px] z-50">
+            <template x-for="item in languages" :key="item.code">
+              <button @click="setLang(item.code)" type="button"
+                      class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                      :class="lang === item.code ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+                <span class="flex items-center gap-2">
+                  <span class="font-mono text-[10px] opacity-60 w-5" x-text="item.short"></span>
+                  <span x-text="item.name"></span>
+                </span>
+                <span x-show="lang === item.code" class="text-xs">✓</span>
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <!-- Theme Dropdown (System / Light / Dark) -->
+        <div class="relative" @click.outside="menuOpen = false">
+          <button @click="menuOpen = !menuOpen; langMenuOpen = false"
+                  type="button"
+                  :aria-label="t('theme.label')"
+                  :title="t('theme.label')"
+                  class="w-9 h-9 rounded-lg border border-zinc-200 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] hover:bg-zinc-100 dark:hover:bg-white/10 text-zinc-700 dark:text-zinc-200 flex items-center justify-center transition-colors">
+            <!-- Sun (Light) -->
+            <svg x-show="mode === 'light'" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+            </svg>
+            <!-- Moon (Dark) -->
+            <svg x-show="mode === 'dark'" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+            </svg>
+            <!-- Monitor (System) -->
+            <svg x-show="mode === 'system'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" />
+            </svg>
+          </button>
+
+          <div x-show="menuOpen" x-cloak x-transition.origin.top.right
+               class="absolute right-0 mt-2 w-36 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#1a1a1d] shadow-xl py-1.5 text-[13px] z-50">
+            <button @click="set('system')" type="button"
+                    class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                    :class="mode === 'system' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+              <span class="flex items-center gap-2">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" /></svg>
+                <span x-text="t('theme.system')">System</span>
+              </span>
+              <span x-show="mode === 'system'" class="text-xs">✓</span>
+            </button>
+            <button @click="set('light')" type="button"
+                    class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                    :class="mode === 'light' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+              <span class="flex items-center gap-2">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>
+                <span x-text="t('theme.light')">Light</span>
+              </span>
+              <span x-show="mode === 'light'" class="text-xs">✓</span>
+            </button>
+            <button @click="set('dark')" type="button"
+                    class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                    :class="mode === 'dark' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+              <span class="flex items-center gap-2">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" /></svg>
+                <span x-text="t('theme.dark')">Dark</span>
+              </span>
+              <span x-show="mode === 'dark'" class="text-xs">✓</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- GitHub Icon Button -->
+        <a href="https://github.com/onurartan/craft" target="_blank" rel="noopener noreferrer"
+           aria-label="GitHub repository"
+           title="GitHub"
+           class="w-9 h-9 rounded-lg border border-zinc-200 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] hover:bg-zinc-100 dark:hover:bg-white/10 text-zinc-800 dark:text-zinc-100 flex items-center justify-center transition-colors">
+          <svg class="w-[18px] h-[18px]" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
         </a>
       </div>
     </div>
   </nav>
 
   <!-- Hero Section -->
-  <header class="relative pt-48 pb-32 px-6 text-center max-w-5xl mx-auto overflow-hidden">
-    <!-- Center Glow -->
-    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-white/5 blur-[100px] rounded-full pointer-events-none animate-glow-pulse"></div>
+  <header class="relative pt-44 pb-28 px-6 text-center max-w-5xl mx-auto overflow-hidden">
+    <!-- Subtle Ambient Neutral Glow -->
+    <div class="absolute top-1/2 left-1/2 w-[560px] h-[360px] bg-white/[0.04] blur-[110px] rounded-full pointer-events-none animate-glow-pulse"></div>
 
     <div class="relative z-10">
-      <div class="inline-flex items-center gap-2 px-3 py-1 mb-8 rounded-full border border-white/10 bg-white/5 text-xs font-medium text-gray-300 tracking-wide hover:bg-white/10 transition-colors cursor-pointer" onclick="window.location.href='docs.html'">
+      <a href="docs.html#changelog"
+         class="inline-flex items-center gap-2 px-3.5 py-1 mb-8 rounded-full border border-zinc-200 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-xs font-medium text-zinc-700 dark:text-zinc-300 tracking-wide hover:border-zinc-400 dark:hover:border-white/25 transition-colors">
         <span class="flex h-2 w-2 rounded-full bg-emerald-500"></span>
-        Craft v0.1.0 is now available
-      </div>
-      
-      <h1 class="text-5xl md:text-7xl font-bold tracking-tighter mb-6 text-white leading-[1.1]">
-        The Modern Engine <br />
-        <span class="text-gray-400">for Go Developers.</span>
+        <span x-text="t('home.hero.badge')">Craft v1.0.0 is now available</span>
+        <span class="text-zinc-400 dark:text-zinc-500">→</span>
+      </a>
+
+      <h1 class="text-5xl md:text-7xl font-bold tracking-tighter mb-6 leading-[1.08] text-zinc-900 dark:text-white">
+        <span x-text="t('home.hero.line1')">The Modern Engine</span> <br />
+        <span class="hero-gradient" x-text="t('home.hero.line2')">for Go Developers.</span>
       </h1>
-      
-      <p class="text-[17px] text-[#888] mb-12 max-w-2xl mx-auto leading-relaxed">
-        An extremely fast, all-in-one toolkit for Go development. Craft brings your toolchains, package management, and build pipelines together into one seamless workflow.
+
+      <p class="text-[17px] text-sec mb-12 max-w-2xl mx-auto leading-relaxed [&_code]:font-mono [&_code]:text-[15px] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-zinc-200/70 dark:[&_code]:bg-white/[0.07] [&_code]:text-zinc-900 dark:[&_code]:text-zinc-100" x-html="t('home.hero.subtitle')">
+        A declarative build tool and task runner for Go. Manage pinned toolchains, cross-compilation, hot reload, and local or global tasks from a single <code>.craft.yaml</code>.
       </p>
 
       <!-- Install Command -->
-      <div x-data="{ copied: false }" 
-           class="group mx-auto inline-flex items-center justify-between glass-panel rounded-xl p-1.5 pl-6 pr-2 hover:border-white/20 transition-all duration-300 cursor-pointer w-full max-w-md"
+      <div x-data="{ copied: false }"
+           class="group mx-auto inline-flex items-center justify-between glass-panel rounded-xl p-1.5 pl-5 pr-2 cursor-pointer w-full max-w-md shadow-sm"
            @click="navigator.clipboard.writeText('go install github.com/onurartan/craft@latest').then(() => { copied = true; setTimeout(() => copied = false, 2000) })">
-        <div class="font-mono text-[13px] text-gray-400 flex items-center gap-3">
-          <span class="text-gray-600">$</span>
-          <span><span class="text-white">go install</span> github.com/onurartan/craft@latest</span>
+        <div class="font-mono text-[13px] text-sec flex items-center gap-2.5 overflow-x-auto">
+          <span class="text-zinc-400 dark:text-zinc-500 select-none">$</span>
+          <span class="whitespace-nowrap"><span class="text-zinc-900 dark:text-white font-medium">go install</span> github.com/onurartan/craft@latest</span>
         </div>
-        <button class="bg-white/10 group-hover:bg-white group-hover:text-black text-white px-4 py-2 rounded-lg transition-all duration-300 font-medium text-[13px] w-[80px] flex justify-center items-center">
-          <span x-show="!copied">Copy</span>
-          <span x-show="copied" x-cloak>Copied</span>
+        <button type="button" class="ml-2 shrink-0 bg-zinc-900/5 dark:bg-white/10 group-hover:bg-zinc-900 group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-zinc-900 text-zinc-800 dark:text-white px-3.5 py-2 rounded-lg transition-all duration-200 font-medium text-[13px] min-w-[76px] flex justify-center items-center">
+          <span x-show="!copied" x-text="t('home.hero.copy')">Copy</span>
+          <span x-show="copied" x-cloak x-text="t('home.hero.copied')">Copied</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- Quick Start Section -->
-  <section class="max-w-4xl mx-auto px-6 pb-32">
-    <div class="glass-panel rounded-2xl p-8 relative overflow-hidden glow-effect flex flex-col md:flex-row items-center justify-between gap-8 bg-[#050505]">
+  <section class="max-w-4xl mx-auto px-6 pb-28">
+    <div class="glass-panel rounded-2xl p-8 relative overflow-hidden glow-effect flex flex-col md:flex-row items-center justify-between gap-8">
       <div class="md:w-1/3">
-        <h2 class="text-2xl font-bold text-white mb-3 tracking-tight">Quick Start</h2>
-        <p class="text-[14px] text-[#888] leading-relaxed">
-          From zero to a fully orchestrated Go environment in under 15 seconds. Pure Go, pure speed.
+        <h2 class="text-2xl font-bold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.quickStart.title')">Quick Start</h2>
+        <p class="text-[14px] text-sec leading-relaxed [&_code]:font-mono [&_code]:text-xs" x-html="t('home.quickStart.desc')">
+          Adopt Craft in an existing Go module with <code>craft init</code>, or scaffold a fresh service in seconds.
         </p>
       </div>
-      <div class="md:w-2/3 bg-[#0A0A0A] border border-white/5 rounded-xl p-6 font-mono text-[13px] text-gray-400 space-y-5 w-full">
+      <div class="md:w-2/3 code-surface rounded-xl p-6 font-mono text-[13px] text-zinc-400 space-y-4 w-full">
         <div>
-          <span class="text-gray-600"># 1. Install Craft</span><br/>
-          <span class="text-blue-400">$</span> <span class="text-white">go install</span> github.com/onurartan/craft@latest
+          <span class="text-zinc-500" x-text="t('home.quickStart.step1')"># 1. Initialize .craft.yaml (or run `craft create`)</span><br/>
+          <span class="text-zinc-500">$</span> <span class="text-white">craft init</span>
         </div>
         <div>
-          <span class="text-gray-600"># 2. Scaffold a new project (or run `craft init`)</span><br/>
-          <span class="text-blue-400">$</span> <span class="text-white">craft create</span> my-api
+          <span class="text-zinc-500" x-text="t('home.quickStart.step2')"># 2. Build and run with native Go flag support</span><br/>
+          <span class="text-zinc-500">$</span> <span class="text-white">craft run</span> -buildvcs=false -- --port 8080
         </div>
         <div>
-          <span class="text-gray-600"># 3. Start the Hot-Reload engine</span><br/>
-          <span class="text-blue-400">$</span> <span class="text-white">craft dev</span>
+          <span class="text-zinc-500" x-text="t('home.quickStart.step3')"># 3. Start hot-reload development</span><br/>
+          <span class="text-zinc-500">$</span> <span class="text-white">craft dev</span>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Bento Box Feature Grid -->
-  <main class="max-w-6xl mx-auto px-6 pb-40">
-    
+  <!-- Main Content -->
+  <main class="max-w-6xl mx-auto px-6 pb-36">
+
+    <!-- Bento Box Feature Grid (The Ecosystem — preserved layout & accent colors) -->
     <div class="flex items-center justify-center gap-4 mb-16" id="features">
-      <div class="h-[1px] w-12 bg-white/20"></div>
-      <h2 class="text-xl font-medium tracking-tight text-white uppercase">The Ecosystem</h2>
-      <div class="h-[1px] w-12 bg-white/20"></div>
+      <div class="h-[1px] w-12 bg-zinc-300 dark:bg-white/20"></div>
+      <h2 class="text-xl font-medium tracking-tight text-zinc-900 dark:text-white uppercase" x-text="t('home.ecosystem.heading')">The Ecosystem</h2>
+      <div class="h-[1px] w-12 bg-zinc-300 dark:bg-white/20"></div>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      
+
       <!-- TOP ROW -->
 
-        <!-- Feature 2: Smart Package Management (Big) -->
-      <div class="md:col-span-2 glass-panel rounded-2xl p-8 relative overflow-hidden group hover:border-white/20 transition-colors duration-500 flex flex-col justify-between">
-        <div class="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 blur-3xl rounded-full"></div>
+      <!-- Feature 2: Smart Package Management (Big) -->
+      <div class="md:col-span-2 glass-panel rounded-2xl p-8 relative overflow-hidden group flex flex-col justify-between">
+        <div class="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 blur-3xl rounded-full pointer-events-none"></div>
         <div class="relative z-10">
-          <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+          <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+            <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
           </div>
-          <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Smart Package Manager</h3>
-          <p class="text-[14px] text-[#888] leading-relaxed max-w-md">
-            Inspired by <code>uv</code> and <code>npm</code>, Craft provides a high-level CLI to effortlessly <code>add</code>, <code>remove</code>, and <code>sync</code> Go modules with beautiful, explicit diff reporting.
+          <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.pkgTitle')">Smart Package Manager</h3>
+          <p class="text-[14px] text-sec leading-relaxed max-w-md" x-html="t('home.ecosystem.pkgDesc')">
+            Add, remove, install, and sync Go modules with registry aliases (<code>gh:</code>, <code>gl:</code>, <code>x:</code>, <code>in:</code>) and clear dependency summaries.
           </p>
         </div>
-        <div class="relative z-10 mt-4 bg-[#050505] border border-white/5 rounded-xl p-4 font-mono text-[12px] text-gray-400 leading-relaxed shadow-2xl">
-          <div class="mb-3"><span class="text-gray-600">$</span> <span class="text-white">craft sync</span></div>
+        <div class="relative z-10 mt-4 code-surface rounded-xl p-4 font-mono text-[12px] text-zinc-400 leading-relaxed shadow-xl">
+          <div class="mb-3"><span class="text-zinc-500">$</span> <span class="text-white">craft sync</span></div>
           <div class="flex items-center gap-2 text-green-400 mb-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg> Added 2 packages:</div>
-          <div class="text-gray-500 pl-5 mb-1">github.com/gofiber/fiber/v2</div>
-          <div class="text-gray-500 pl-5 mb-2">github.com/joho/godotenv</div>
+          <div class="text-zinc-400 pl-5 mb-1">github.com/gofiber/fiber/v2</div>
+          <div class="text-zinc-400 pl-5 mb-2">github.com/joho/godotenv</div>
           <div class="flex items-center gap-2 text-cyan-400 mb-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> Updated 1 package:</div>
-          <div class="text-gray-500 pl-5">golang.org/x/crypto</div>
+          <div class="text-zinc-400 pl-5">golang.org/x/crypto</div>
         </div>
       </div>
-      
+
       <!-- Feature 1: Hot Reload (Small) -->
-      <div class="glass-panel rounded-2xl p-8 relative overflow-hidden group hover:border-white/20 transition-colors duration-500">
-        <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+      <div class="glass-panel rounded-2xl p-8 relative overflow-hidden group">
+        <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+          <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
         </div>
-        <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Hot-Reload Engine</h3>
-        <p class="text-[14px] text-[#888] leading-relaxed">
-          Zero-config <code>craft dev</code> command. Features intelligent debouncing, completely isolated temporary builds in your OS <code>/tmp</code> directory, and graceful shutdowns.
+        <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.hotTitle')">Hot-Reload Engine</h3>
+        <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.ecosystem.hotDesc')">
+          Run <code>craft dev</code> to watch your source files and restart automatically on save, including newly created folders and custom hooks.
         </p>
       </div>
 
-    
-
       <!-- MIDDLE ROW (Full Block with Divider) -->
-      <div class="md:col-span-3 glass-panel rounded-2xl p-0 relative overflow-hidden group hover:border-white/20 transition-colors duration-500 flex flex-col md:flex-row">
+      <div class="md:col-span-3 glass-panel rounded-2xl p-0 relative overflow-hidden group flex flex-col md:flex-row">
         <!-- Feature 3: Smart Error Parser (Left Side) -->
-        <div class="p-8 md:w-1/2 flex flex-col justify-between border-b md:border-b-0 md:border-r border-white/5 relative">
-          <div class="absolute top-0 left-0 w-64 h-64 bg-red-500/5 blur-3xl rounded-full"></div>
+        <div class="p-8 md:w-1/2 flex flex-col justify-between border-b md:border-b-0 md:border-r border-zinc-200/80 dark:border-white/5 relative">
+          <div class="absolute top-0 left-0 w-64 h-64 bg-red-500/5 blur-3xl rounded-full pointer-events-none"></div>
           <div class="relative z-10">
-            <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-              <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+            <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+              <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
             </div>
-            <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Smart Error Parser</h3>
-            <p class="text-[14px] text-[#888] leading-relaxed mb-6">
-              Craft intercepts messy Go compiler errors and transforms them into an elegant, highly-readable UI using <code>pterm</code>, complete with actionable hints that act as your pair programmer.
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.errTitle')">Smart Error Parser</h3>
+            <p class="text-[14px] text-sec leading-relaxed mb-6" x-html="t('home.ecosystem.errDesc')">
+              Turns Go compiler errors into clear file-and-line diagnostics with helpful hints. Pass <code>--verbose</code> anytime for raw output.
             </p>
           </div>
-          <div class="relative z-10 bg-[#050505] border border-white/5 rounded-xl p-4 font-mono text-[12px] flex items-center text-gray-400 leading-relaxed">
+          <div class="relative z-10 code-surface rounded-xl p-4 font-mono text-[12px] flex items-center text-zinc-400 leading-relaxed">
             <div>
-              <div class="text-red-400 font-bold mb-2">✖ Build Failed <span class="text-gray-600 font-normal">[linux/amd64]</span></div>
-              <div class="mb-1"><span class="text-red-400">↳</span> <span class="text-white">cmd/server/main.go</span><span class="text-gray-600">:42</span></div>
+              <div class="text-red-400 font-bold mb-2">✖ Build Failed <span class="text-zinc-500 font-normal">[linux/amd64]</span></div>
+              <div class="mb-1"><span class="text-red-400">↳</span> <span class="text-white">cmd/server/main.go</span><span class="text-zinc-500">:42</span></div>
               <div class="pl-4 text-red-400 mb-2">undefined: fiber.New()</div>
-              <div class="pl-4"><span class="text-yellow-500">Hint:</span> Run 'craft build' to auto-install or 'go mod tidy'.</div>
+              <div class="pl-4"><span class="text-yellow-400">Hint:</span> Check for typos or a missing import.</div>
             </div>
           </div>
         </div>
-        
+
         <!-- Feature 4: Inline Scripting (Right Side) -->
         <div class="p-8 md:w-1/2 flex flex-col justify-between relative">
-          <div class="absolute bottom-0 right-0 w-64 h-64 bg-purple-500/5 blur-3xl rounded-full"></div>
+          <div class="absolute bottom-0 right-0 w-64 h-64 bg-purple-500/5 blur-3xl rounded-full pointer-events-none"></div>
           <div class="relative z-10">
-            <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-              <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 9l3 3-3 3m5 0h3M4 17h16a2 2 0 002-2V9a2 2 0 00-2-2H4a2 2 0 00-2 2v6a2 2 0 002 2z"></path></svg>
+            <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+              <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 9l3 3-3 3m5 0h3M4 17h16a2 2 0 002-2V9a2 2 0 00-2-2H4a2 2 0 00-2 2v6a2 2 0 002 2z"></path></svg>
             </div>
-            <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Inline Scripting</h3>
-            <p class="text-[14px] text-[#888] leading-relaxed mb-6">
-              Turn Go into a scripting language. Execute raw <code>.go</code> files instantly with isolated, automatic dependency resolution in <code>/tmp</code>. Zero project setup required.
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.scriptTitle')">Inline Scripting</h3>
+            <p class="text-[14px] text-sec leading-relaxed mb-6" x-html="t('home.ecosystem.scriptDesc')">
+              Run standalone <code>.go</code> scripts with automatic dependency resolution and caching — no <code>go.mod</code> setup required.
             </p>
           </div>
-          <div class="relative z-10 bg-[#050505] border border-white/5 rounded-xl p-4 font-mono text-[12px] flex items-center text-gray-400 leading-relaxed">
+          <div class="relative z-10 code-surface rounded-xl p-4 font-mono text-[12px] flex items-center text-zinc-400 leading-relaxed">
             <div class="w-full">
-              <div class="mb-1"><span class="text-gray-500">#!/usr/bin/env craft run --script</span></div>
+              <div class="mb-1"><span class="text-zinc-500">$ craft run --script seed.go --count=5</span></div>
               <div class="mb-1"><span class="text-purple-400">package</span> main</div>
               <div class="mb-2"><span class="text-purple-400">import</span> <span class="text-green-400">"fmt"</span></div>
               <div class="mb-1"><span class="text-purple-400">func</span> <span class="text-blue-400">main</span>() {</div>
-              <div class="pl-4">fmt.<span class="text-blue-400">Println</span>(<span class="text-green-400">"Go as a script!"</span>)</div>
+              <div class="pl-4">fmt.<span class="text-blue-400">Println</span>(<span class="text-green-400">"Standalone Go script"</span>)</div>
               <div>}</div>
             </div>
           </div>
@@ -272,290 +410,463 @@
       </div>
 
       <!-- BOTTOM ROW -->
+
       <!-- Feature 5: Toolchain Manager (Big) -->
-      <div class="md:col-span-2 glass-panel rounded-2xl p-8 relative overflow-hidden group hover:border-white/20 transition-colors duration-500 flex flex-col justify-between">
-        <div class="absolute bottom-0 left-0 w-64 h-64 bg-cyan-500/5 blur-3xl rounded-full"></div>
+      <div class="md:col-span-2 glass-panel rounded-2xl p-8 relative overflow-hidden group flex flex-col justify-between">
+        <div class="absolute bottom-0 left-0 w-64 h-64 bg-cyan-500/5 blur-3xl rounded-full pointer-events-none"></div>
         <div class="relative z-10">
-          <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+          <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+            <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
           </div>
-          <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Interactive Toolchain Manager</h3>
-          <p class="text-[14px] text-[#888] leading-relaxed max-w-md">
-            Craft acts as an <code>nvm</code>-like version manager with a beautiful Terminal UI. Browse remote <code>go.dev</code> releases and seamlessly auto-install isolated toolchains into <code>~/.craft</code>.
+          <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.tcTitle')">Interactive Toolchain Manager</h3>
+          <p class="text-[14px] text-sec leading-relaxed max-w-md" x-html="t('home.ecosystem.tcDesc')">
+            Pin exact Go versions per project with automatic downloads, checksum verification, and isolated builds across your team.
           </p>
         </div>
-        <div class="relative z-10 mt-4 bg-[#050505] border border-white/5 rounded-xl p-4 font-mono text-[12px] text-gray-400 leading-relaxed shadow-2xl">
-          <div class="mb-2"><span class="text-cyan-400 font-bold">?</span> <span class="text-gray-400">Which toolchain would you like to install?</span></div>
-          <div class="mb-1"><span class="text-white">   go1.22.1</span></div>
-          <div class="mb-1 bg-cyan-500/20 px-2 py-0.5 rounded text-cyan-400 font-bold"><span class="mr-2">❯</span> go1.22.0</div>
-          <div class="mb-1"><span class="text-gray-500">   go1.21.8</span></div>
-          <div class="mt-3 text-gray-600 text-[10px]">↑↓ Navigate    Enter Install Selected    Q Quit</div>
+        <div class="relative z-10 mt-4 code-surface rounded-xl p-4 font-mono text-[12px] text-zinc-400 leading-relaxed shadow-xl">
+          <div class="mb-2"><span class="text-cyan-400 font-bold">?</span> <span class="text-zinc-400">Which toolchain would you like to install?</span></div>
+          <div class="mb-1"><span class="text-white">   go1.25.0</span></div>
+          <div class="mb-1 bg-cyan-500/20 px-2 py-0.5 rounded text-cyan-300 font-bold"><span class="mr-2">❯</span> go1.24.3</div>
+          <div class="mb-1"><span class="text-zinc-500">   go1.23.9</span></div>
+          <div class="mt-3 text-zinc-500 text-[10px]">↑↓ Navigate    Enter Install Selected    Q Quit</div>
         </div>
       </div>
 
       <!-- Feature 6: Asset Minifier (Small) -->
-      <div class="glass-panel rounded-2xl p-8 relative overflow-hidden group hover:border-white/20 transition-colors duration-500">
-        <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mb-6">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+      <div class="glass-panel rounded-2xl p-8 relative overflow-hidden group">
+        <div class="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 flex items-center justify-center mb-6">
+          <svg class="w-5 h-5 text-zinc-800 dark:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
         </div>
-        <h3 class="text-xl font-semibold text-white mb-2 tracking-tight">Asset Minifier</h3>
-        <p class="text-[14px] text-[#888] leading-relaxed">
-          Natively compress HTML, CSS, JS, and JSON during the build phase. No Node.js, Webpack, or external dependencies required.
+        <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-2 tracking-tight" x-text="t('home.ecosystem.minTitle')">Asset Minifier</h3>
+        <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.ecosystem.minDesc')">
+          Compress HTML, CSS, JS, SVG, and JSON during builds with no Node.js required.
         </p>
       </div>
 
     </div>
 
-    <!-- Interactive Config Explorer -->
-    <div class="mt-40" id="explorer" x-data="{ activeConf: 'metadata' }">
-      <div class="text-center mb-16">
-        <h2 class="text-3xl font-bold tracking-tight text-white mb-4">Declarative Infrastructure</h2>
-        <p class="text-[#888] max-w-2xl mx-auto text-[15px]">
-          Click any block in the configuration file below to explore how Craft replaces complex bash scripts with a single, deterministic YAML source of truth.
+    <!-- New Section: Built for Real Go Workflows -->
+    <section class="mt-32" id="workflows" x-data="{ tab: 'run' }">
+      <div class="text-center mb-12">
+        <h2 class="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white mb-3" x-text="t('home.workflows.heading')">Built for Everyday Go Workflows</h2>
+        <p class="text-sec max-w-2xl mx-auto text-[15px] [&_code]:font-mono [&_code]:text-xs" x-html="t('home.workflows.subtitle')">
+          One-step build &amp; run, global project tasks, full native <code>go</code> flag support, and environment diagnostics out of the box.
         </p>
       </div>
 
-      <div class="glass-panel rounded-2xl overflow-hidden glow-effect flex flex-col lg:flex-row h-[700px] lg:h-[650px] bg-[#0A0A0A]">
-        
+      <!-- Tabs -->
+      <div class="flex flex-wrap justify-center gap-2 mb-8">
+        <button @click="tab = 'run'" type="button"
+                class="px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors"
+                :class="tab === 'run' ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white' : 'glass-panel text-sec hover:text-zinc-900 dark:hover:text-white'"
+                x-text="t('home.workflows.tabRun')">
+          craft run
+        </button>
+        <button @click="tab = 'global'" type="button"
+                class="px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors"
+                :class="tab === 'global' ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white' : 'glass-panel text-sec hover:text-zinc-900 dark:hover:text-white'"
+                x-text="t('home.workflows.tabGlobal')">
+          Global Tasks (-g)
+        </button>
+        <button @click="tab = 'goflags'" type="button"
+                class="px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors"
+                :class="tab === 'goflags' ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white' : 'glass-panel text-sec hover:text-zinc-900 dark:hover:text-white'"
+                x-text="t('home.workflows.tabFlags')">
+          Native Go Flags
+        </button>
+        <button @click="tab = 'doctor'" type="button"
+                class="px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors"
+                :class="tab === 'doctor' ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white' : 'glass-panel text-sec hover:text-zinc-900 dark:hover:text-white'"
+                x-text="t('home.workflows.tabDoctor')">
+          craft doctor
+        </button>
+      </div>
+
+      <div class="glass-panel rounded-2xl p-8 glow-effect">
+        <!-- Tab: craft run -->
+        <div x-show="tab === 'run'" class="grid md:grid-cols-2 gap-8 items-center">
+          <div>
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-html="t('home.workflows.runTitle')">Build &amp; Run in One Step</h3>
+            <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.workflows.runDesc')">
+              Compile and run your Go app with clean, quiet status output. Passing debug flags like <code>-race</code> keeps your release binary safe without extra setup.
+            </p>
+          </div>
+          <div class="code-surface rounded-xl p-5 font-mono text-[12.5px] leading-relaxed">
+            <div class="mb-3"><span class="text-zinc-500">$</span> <span class="text-white">craft run</span> -- --port 8080</div>
+            <div><span class="text-cyan-400 font-semibold">   Building</span> api...</div>
+            <div><span class="text-emerald-400 font-semibold">   Finished</span> in 0.4s</div>
+            <div class="mb-4"><span class="text-emerald-400 font-semibold">    Running</span> ./bin/api <span class="text-zinc-500">--port 8080</span></div>
+            <div class="mb-2"><span class="text-zinc-500">$</span> <span class="text-white">craft run</span> -race</div>
+            <div><span class="text-emerald-400 font-semibold">    Running</span> ./.craft/bin/api</div>
+          </div>
+        </div>
+
+        <!-- Tab: Global Tasks -->
+        <div x-show="tab === 'global'" x-cloak class="grid md:grid-cols-2 gap-8 items-center">
+          <div>
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.workflows.globalTitle')">Run Project Tasks from Anywhere</h3>
+            <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.workflows.globalDesc')">
+              Register a project once with <code>craft global add</code> and invoke its tasks from any directory — no switching folders, no copying scripts.
+            </p>
+          </div>
+          <div class="code-surface rounded-xl p-5 font-mono text-[12.5px] leading-relaxed">
+            <div class="text-zinc-500 mb-1" x-text="t('home.workflows.globalComment1')"># Register once inside your project</div>
+            <div class="mb-3"><span class="text-zinc-500">$</span> <span class="text-white">craft global add</span></div>
+            <div class="text-zinc-400 mb-4">Registered: craft (/home/dev/projects/craft)</div>
+            <div class="text-zinc-500 mb-1" x-text="t('home.workflows.globalComment2')"># Run from any folder</div>
+            <div class="mb-2"><span class="text-zinc-500">$</span> <span class="text-white">craft t -g craft</span> mdview README.md</div>
+            <div class="text-cyan-400">➜ uv run docs/server.py --md-view README.md</div>
+          </div>
+        </div>
+
+        <!-- Tab: Native Go Flags -->
+        <div x-show="tab === 'goflags'" x-cloak class="grid md:grid-cols-2 gap-8 items-center">
+          <div>
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.workflows.flagsTitle')">Full Native Go Compatibility</h3>
+            <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.workflows.flagsDesc')">
+              Use the Go flags you already know directly with Craft, or run any standard <code>go</code> subcommand through your pinned toolchain via <code>craft go</code>.
+            </p>
+          </div>
+          <div class="code-surface rounded-xl p-5 font-mono text-[12.5px] leading-relaxed space-y-2.5">
+            <div><span class="text-zinc-500">$</span> <span class="text-white">craft build</span> -buildvcs=false -gcflags="-N -l"</div>
+            <div><span class="text-zinc-500">$</span> <span class="text-white">craft build</span> ./cmd/api -- -v -p 4</div>
+            <div><span class="text-zinc-500">$</span> <span class="text-white">craft install</span> -ldflags="-X main.commit=a1b2c3" .</div>
+            <div><span class="text-zinc-500">$</span> <span class="text-white">craft go</span> env GOVERSION</div>
+          </div>
+        </div>
+
+        <!-- Tab: craft doctor -->
+        <div x-show="tab === 'doctor'" x-cloak class="grid md:grid-cols-2 gap-8 items-center">
+          <div>
+            <h3 class="text-xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.workflows.doctorTitle')">Instant Environment Diagnostics</h3>
+            <p class="text-[14px] text-sec leading-relaxed" x-html="t('home.workflows.doctorDesc')">
+              Inspect your system Go, pinned toolchain, <code>go.mod</code>, and <code>go.work</code> in one command so version mismatches never catch you off guard.
+            </p>
+          </div>
+          <div class="code-surface rounded-xl p-5 font-mono text-[12px] leading-relaxed">
+            <div class="text-cyan-400 font-semibold mb-2">▶ Doctor</div>
+            <div><span class="text-zinc-500">System Go:      </span> go1.25.0 (/usr/bin/go)</div>
+            <div><span class="text-zinc-500">Craft Toolchain:</span> go1.25.0 (installed)</div>
+            <div><span class="text-zinc-500">go.mod:         </span> go1.25.0 (go.mod)</div>
+            <div><span class="text-zinc-500">go.work:        </span> none</div>
+            <div><span class="text-zinc-500">GOTOOLCHAIN:    </span> <span class="text-emerald-400">local</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Config Explorer -->
+    <section class="mt-32" id="explorer" x-data="{ activeConf: 'metadata' }">
+      <div class="text-center mb-14">
+        <h2 class="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white mb-3 [&_code]:font-mono [&_code]:text-2xl [&_code]:text-zinc-700 dark:[&_code]:text-zinc-200" x-html="t('home.explorer.heading')">Inside <code>.craft.yaml</code></h2>
+        <p class="text-sec max-w-2xl mx-auto text-[15px]" x-text="t('home.explorer.subtitle')">
+          Click any section below to see what it controls in your Go workflow.
+        </p>
+      </div>
+
+      <div class="glass-panel rounded-2xl overflow-hidden glow-effect flex flex-col lg:flex-row lg:h-[650px]">
+
         <!-- Code Side -->
-        <div class="lg:w-[40%] border-r border-white/5 flex flex-col bg-[#050505]">
-          <div class="h-12 bg-white/[0.02] border-b border-white/5 flex items-center px-4 justify-between shrink-0">
-            <div class="flex items-center gap-2 opacity-50">
-              <div class="w-3 h-3 rounded-full bg-[#FF5F56]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#FFBD2E]"></div>
-              <div class="w-3 h-3 rounded-full bg-[#27C93F]"></div>
+        <div class="lg:w-[44%] border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/5 flex flex-col bg-[#101012] text-zinc-300">
+          <div class="h-11 bg-white/[0.02] border-b border-white/5 flex items-center px-4 justify-between shrink-0">
+            <div class="flex items-center gap-2 opacity-60">
+              <div class="w-2.5 h-2.5 rounded-full bg-[#FF5F56]"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]"></div>
+              <div class="w-2.5 h-2.5 rounded-full bg-[#27C93F]"></div>
             </div>
-            <div class="text-[11px] font-mono text-gray-500 uppercase tracking-widest">.craft.yaml</div>
+            <div class="text-[11px] font-mono text-zinc-400 tracking-wider">.craft.yaml</div>
           </div>
 
-          <div class="flex-1 p-6 font-mono text-[12px] leading-[1.8] overflow-y-auto cursor-default">
-            
-            <div class="text-[#555] mb-1"># Metadata & Core</div>
-            <div @click="activeConf = 'metadata'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'metadata' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
-              <span class="text-blue-400">name:</span> <span class="text-green-400">"craft-api"</span><br />
-              <span class="text-blue-400">entry_point:</span> <span class="text-green-400">"cmd/api"</span><br />
-              <span class="text-blue-400">auto_install:</span> <span class="text-orange-300">true</span>
+          <div class="flex-1 p-5 font-mono text-[12px] leading-[1.75] overflow-y-auto cursor-default">
+
+            <div class="text-zinc-500 mb-1"># Project &amp; Toolchain</div>
+            <div @click="activeConf = 'metadata'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'metadata' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
+              <span class="text-blue-400">name:</span> <span class="text-emerald-400">"craft-api"</span><br />
+              <span class="text-blue-400">toolchain:</span> <span class="text-emerald-400">"go1.25.0"</span><br />
+              <span class="text-blue-400">entry_point:</span> <span class="text-emerald-400">"./cmd/api"</span><br />
+              <span class="text-blue-400">output_dir:</span> <span class="text-emerald-400">"bin"</span><br />
+              <span class="text-blue-400">auto_install:</span> <span class="text-amber-300">true</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Dynamic Versioning</div>
-            <div @click="activeConf = 'version'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'version' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
-              <span class="text-blue-400">version:</span> <span class="text-green-400">"in_go:main.AppVersion"</span><br />
-              <span class="text-blue-400">version_pkg:</span> <span class="text-green-400">"main.Version"</span>
+            <div class="text-zinc-500 mt-3.5 mb-1"># Versioning &amp; Injection</div>
+            <div @click="activeConf = 'version'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'version' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
+              <span class="text-blue-400">version:</span> <span class="text-emerald-400">"file:.version"</span><br />
+              <span class="text-blue-400">version_pkg:</span> <span class="text-emerald-400">"main.Version"</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Optimization Flags</div>
-            <div @click="activeConf = 'optimization'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'optimization' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
-              <span class="text-blue-400">strip_debug:</span> <span class="text-orange-300">true</span><br />
-              <span class="text-blue-400">trimpath:</span> <span class="text-orange-300">true</span><br />
-              <span class="text-blue-400">cgo_enabled:</span> <span class="text-orange-300">false</span>
+            <div class="text-zinc-500 mt-3.5 mb-1"># Compiler Flags</div>
+            <div @click="activeConf = 'optimization'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'optimization' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
+              <span class="text-blue-400">strip_debug:</span> <span class="text-amber-300">true</span><br />
+              <span class="text-blue-400">trimpath:</span> <span class="text-amber-300">true</span><br />
+              <span class="text-blue-400">cgo_enabled:</span> <span class="text-amber-300">false</span><br />
+              <span class="text-blue-400">tags:</span> <span class="text-emerald-400">["prod"]</span><br />
+              <span class="text-blue-400">build_flags:</span> <span class="text-emerald-400">["-buildvcs=false"]</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Cross-Platform Targets</div>
-            <div @click="activeConf = 'platforms'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'platforms' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
-              <span class="text-blue-400">build_all:</span> <span class="text-orange-300">false</span><br />
-              <span class="text-blue-400">platforms:</span><br />
-              <span class="text-[#888] pl-2">-</span> <span class="text-green-400">"linux/amd64"</span><br/>
-              <span class="text-[#888] pl-2">-</span> <span class="text-green-400">"windows/amd64"</span>
+            <div class="text-zinc-500 mt-3.5 mb-1"># Target Platforms</div>
+            <div @click="activeConf = 'platforms'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'platforms' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
+              <span class="text-blue-400">build_all:</span> <span class="text-amber-300">false</span><br />
+              <span class="text-blue-400">exact_name:</span> <span class="text-amber-300">false</span><br />
+              <span class="text-blue-400">platforms:</span> <span class="text-emerald-400">["linux/amd64", "windows/amd64"]</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Asset Minifier</div>
-            <div @click="activeConf = 'minify'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'minify' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
+            <div class="text-zinc-500 mt-3.5 mb-1"># Asset Minifier</div>
+            <div @click="activeConf = 'minify'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'minify' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
               <span class="text-blue-400">minify:</span><br />
-              <span class="text-blue-400 pl-4">enabled:</span> <span class="text-orange-300">true</span><br />
-              <span class="text-blue-400 pl-4">dirs:</span> <span class="text-green-400">["web", "public"]</span>
+              <span class="text-blue-400 pl-4">enabled:</span> <span class="text-amber-300">true</span><br />
+              <span class="text-blue-400 pl-4">dirs:</span> <span class="text-emerald-400">["web", "public"]</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Hot-Reload Config</div>
-            <div @click="activeConf = 'dev'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'dev' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
+            <div class="text-zinc-500 mt-3.5 mb-1"># Hot-Reload Watcher</div>
+            <div @click="activeConf = 'dev'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'dev' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
               <span class="text-blue-400">dev:</span><br />
               <span class="text-blue-400 pl-4">watch:</span><br />
-              <span class="text-blue-400 pl-8">delay_ms:</span> <span class="text-green-400">500</span><br />
-              <span class="text-blue-400 pl-8">include_exts:</span> <span class="text-green-400">["go", "html"]</span>
+              <span class="text-blue-400 pl-8">delay_ms:</span> <span class="text-amber-300">500</span><br />
+              <span class="text-blue-400 pl-8">include_exts:</span> <span class="text-emerald-400">["go", "html", "yaml"]</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Custom Task Runner</div>
-            <div @click="activeConf = 'commands'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'commands' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
+            <div class="text-zinc-500 mt-3.5 mb-1"># Lifecycle Hooks</div>
+            <div @click="activeConf = 'scripts'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'scripts' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
+              <span class="text-blue-400">scripts:</span><br />
+              <span class="text-blue-400 pl-4">pre_build:</span> <span class="text-emerald-400">["craft gen"]</span><br />
+              <span class="text-blue-400 pl-4">post_build:</span> <span class="text-emerald-400">["echo Built {APP_NAME}"]</span>
+            </div>
+
+            <div class="text-zinc-500 mt-3.5 mb-1"># Tasks (craft task / craft t)</div>
+            <div @click="activeConf = 'commands'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'commands' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
               <span class="text-blue-400">commands:</span><br />
-              <span class="text-blue-400 pl-4">envs:</span><br />
-              <span class="text-blue-400 pl-8">PORT:</span> <span class="text-green-400">"8080"</span><br />
-              <span class="text-blue-400 pl-4">db-migrate:</span> <span class="text-green-400">"{APP_BIN_PATH:NOBUILD} --migrate"</span>
+              <span class="text-blue-400 pl-4">envs:</span> { <span class="text-blue-400">PORT:</span> <span class="text-emerald-400">"8080"</span> }<br />
+              <span class="text-blue-400 pl-4">migrate:</span><br />
+              <span class="text-blue-400 pl-8">db:</span> <span class="text-emerald-400">"{APP_BIN_PATH:NOBUILD} migrate {ARGS}"</span>
             </div>
 
-            <div class="text-[#555] mt-4 mb-1"># Workflow Profiles</div>
-            <div @click="activeConf = 'profiles'" class="cursor-pointer rounded -mx-3 px-3 py-1 transition-all duration-200" :class="activeConf === 'profiles' ? 'bg-white/10 ring-1 ring-white/10' : 'hover:bg-white/5'">
+            <div class="text-zinc-500 mt-3.5 mb-1"># Build Profiles</div>
+            <div @click="activeConf = 'profiles'" class="cursor-pointer rounded-md -mx-2.5 px-2.5 py-1 transition-all" :class="activeConf === 'profiles' ? 'bg-white/10 ring-1 ring-white/15' : 'hover:bg-white/5'">
               <span class="text-blue-400">profiles:</span><br />
               <span class="text-blue-400 pl-4">release:</span><br />
-              <span class="text-blue-400 pl-8">output_dir:</span> <span class="text-green-400">"dist/v1"</span><br />
-              <span class="text-blue-400 pl-8">strip_debug:</span> <span class="text-orange-300">true</span>
+              <span class="text-blue-400 pl-8">output_dir:</span> <span class="text-emerald-400">"dist/v1"</span><br />
+              <span class="text-blue-400 pl-8">build_all:</span> <span class="text-amber-300">true</span><br />
+              <span class="text-blue-400 pl-8">build_flags:</span> <span class="text-emerald-400">["-buildvcs=false"]</span>
             </div>
-            
+
           </div>
         </div>
 
         <!-- Info Side -->
-        <div class="lg:w-[60%] bg-[#0A0A0A] relative overflow-y-auto">
-          <div class="p-12">
-            
-            <div x-show="activeConf === 'metadata'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Core Metadata</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Define the absolute bare minimum required to orchestrate your Go builds. Set your entry point, base name, and toggle the powerful Package Manager automation.
+        <div class="lg:w-[56%] relative overflow-y-auto">
+          <div class="p-8 md:p-10">
+
+            <div x-show="activeConf === 'metadata'" x-transition.opacity>
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-html="t('home.explorer.metadataTitle')">Project &amp; Pinned Toolchain</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-text="t('home.explorer.metadataDesc')">
+                Set your binary name, entry point, output folder, and Go version in one place so every teammate builds identically.
               </p>
-              <div class="bg-emerald-500/5 border border-emerald-500/20 p-4 rounded-lg text-[13px] text-emerald-200">
-                <strong>Auto-Install Magic:</strong> When <code>auto_install: true</code>, Craft acts as an intelligent package manager. It automatically runs <code>go get</code> for any missing dependencies the moment you hit save, preventing "missing module" compiler errors and keeping you in the flow.
+              <div class="space-y-3 text-[13.5px]">
+                <div class="p-4 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <strong class="text-zinc-900 dark:text-white font-mono text-xs">toolchain</strong>
+                  <p class="text-sec mt-1" x-html="t('home.explorer.toolchainDesc')">Pin an exact Go version (e.g. <code>go1.25.0</code>). Craft downloads, verifies, and isolates it automatically.</p>
+                </div>
+                <div class="p-4 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <strong class="text-zinc-900 dark:text-white font-mono text-xs">auto_install</strong>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.autoInstallDesc')">Automatically resolves missing Go modules on build failures so you stay focused on code.</p>
+                </div>
               </div>
             </div>
 
             <div x-show="activeConf === 'version'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Dynamic Versioning Engine</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Stop hardcoding versions. Craft features a native AST (Abstract Syntax Tree) parser that safely extracts values directly from your Go source code or JSON/YAML files without compiling.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-html="t('home.explorer.versionTitle')">Versioning &amp; Injection</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-text="t('home.explorer.versionDesc')">
+                Read your app version from a file, JSON/YAML key, or Go constant and inject it at build time automatically.
               </p>
-              
-              <div class="space-y-6 border-t border-white/5 pt-8">
+              <div class="space-y-4 border-t border-zinc-200/80 dark:border-white/5 pt-6">
                 <div>
-                  <h4 class="text-white text-sm font-semibold mb-2">1. AST Extraction (`in_go:`)</h4>
-                  <p class="text-[#666] text-[13px] mb-3">Reads the target Go file safely extracting the constant value.</p>
-                  <code class="block bg-[#050505] p-3 rounded-lg border border-white/5 font-mono text-xs text-green-400">"in_go:main.AppVersion"</code>
+                  <h4 class="text-zinc-900 dark:text-white text-sm font-semibold mb-1.5" x-html="t('home.explorer.versionFileLabel')">File or JSON/YAML (<code>file:</code>)</h4>
+                  <code class="block code-surface p-3 rounded-lg font-mono text-xs text-emerald-400">"file:.version"   # or "file:package.json|version"</code>
                 </div>
                 <div>
-                  <h4 class="text-white text-sm font-semibold mb-2">2. Struct Extraction (`file:`)</h4>
-                  <p class="text-[#666] text-[13px] mb-3">Parses JSON or YAML files to extract specific nested keys.</p>
-                  <code class="block bg-[#050505] p-3 rounded-lg border border-white/5 font-mono text-xs text-green-400">"file:package.json|version"</code>
-                </div>
-                <div>
-                  <h4 class="text-white text-sm font-semibold mb-2">3. LDFLAGS Injection</h4>
-                  <p class="text-[#666] text-[13px] mb-3">The extracted value is automatically injected into your binary at compile time via <code class="text-gray-400">-ldflags "-X <version_pkg>=..."</code>.</p>
+                  <h4 class="text-zinc-900 dark:text-white text-sm font-semibold mb-1.5" x-html="t('home.explorer.versionGoLabel')">Go Constant (<code>in_go:</code>)</h4>
+                  <code class="block code-surface p-3 rounded-lg font-mono text-xs text-emerald-400">"in_go:./pkg/version.AppVersion"</code>
                 </div>
               </div>
             </div>
 
             <div x-show="activeConf === 'optimization'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Optimization & Security Flags</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Control the Go compiler's lowest-level flags with simple booleans. Craft handles the complex arguments automatically.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.optTitle')">Compiler Flags</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-html="t('home.explorer.optDesc')">
+                Simple toggles for common build flags, plus <code>build_flags</code> for any extra native <code>go build</code> arguments.
               </p>
-              <div class="space-y-4">
-                <div class="p-4 bg-[#050505] rounded-lg border border-white/5">
-                  <p class="text-[13px] text-gray-300 mb-1"><strong class="text-white">strip_debug:</strong></p>
-                  <p class="text-[12px] text-gray-500">Removes DWARF symbol tables (`-s -w`), dramatically reducing the final binary size for production deployments.</p>
+              <div class="space-y-3 text-[13px]">
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <strong class="text-zinc-900 dark:text-white font-mono text-xs">strip_debug / trimpath</strong>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.stripDesc')">Produces smaller, reproducible binaries without host machine paths.</p>
                 </div>
-                <div class="p-4 bg-[#050505] rounded-lg border border-white/5">
-                  <p class="text-[13px] text-gray-300 mb-1"><strong class="text-white">trimpath:</strong></p>
-                  <p class="text-[12px] text-gray-500">Removes absolute file system paths from the compiled binary, ensuring deterministic builds and protecting your host machine's directory privacy.</p>
-                </div>
-                <div class="p-4 bg-[#050505] rounded-lg border border-white/5">
-                  <p class="text-[13px] text-gray-300 mb-1"><strong class="text-white">cgo_enabled:</strong></p>
-                  <p class="text-[12px] text-gray-500">Toggle CGO. Setting this to false guarantees a pure Go static binary without external C library dependencies.</p>
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <strong class="text-zinc-900 dark:text-white font-mono text-xs">tags / build_flags</strong>
+                  <p class="text-sec mt-1" x-html="t('home.explorer.tagsDesc')">Persist flags like <code>-buildvcs=false</code> or <code>-gcflags</code> in YAML and override anytime from the CLI.</p>
                 </div>
               </div>
             </div>
 
             <div x-show="activeConf === 'platforms'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Native Cross-Compilation</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Craft completely eliminates the need to write massive bash loops. Simply define your target architectures in an array and Craft compiles them concurrently.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.platformsTitle')">Cross-Compilation</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-html="t('home.explorer.platformsDesc')">
+                List your target <code>os/arch</code> pairs and Craft builds them in parallel — no manual <code>GOOS</code>/<code>GOARCH</code> loops.
               </p>
-              <div class="bg-blue-500/5 border border-blue-500/20 p-4 rounded-lg text-[13px] text-blue-200">
-                Setting <code>build_all: true</code> tells Craft to bypass the array and instantly compile for a massive matrix covering Windows, Linux, and macOS (AMD64 and ARM64 architectures) all at once.
+              <div class="p-4 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5 text-[13px] text-sec" x-html="t('home.explorer.platformsBox')">
+                Set <code>build_all: true</code> to build for Linux, Windows, and macOS (AMD64 &amp; ARM64) in one command, or override with <code>craft build -p linux/arm64</code>.
               </div>
             </div>
 
             <div x-show="activeConf === 'minify'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Built-in Asset Minifier</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Craft is shipped with the industry-leading <code>tdewolff/minify</code> engine. It compresses your HTML, CSS, JS, SVG, and JSON assets natively during the build phase.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.minifyTitle')">Built-In Asset Minification</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-html="t('home.explorer.minifyDesc')">
+                Compress HTML, CSS, JS, SVG, and JSON into a <code>_min</code> folder during build — ready for <code>//go:embed</code> with no Node.js needed.
               </p>
-              <div class="bg-blue-500/5 border border-blue-500/20 p-4 rounded-lg text-[13px] text-blue-200">
-                <strong>No Node.js Required:</strong> You no longer need to pull in Webpack, esbuild, or heavy Node.js dependencies just to minify some CSS. Point Craft to your <code>dirs</code> and it will output optimized files into a <code>_min</code> folder.
-              </div>
+              <code class="block code-surface p-4 rounded-xl font-mono text-xs text-emerald-400">//go:embed public_min/*<br/>var assets embed.FS</code>
             </div>
 
             <div x-show="activeConf === 'dev'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Zero-Config Hot Reload</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                The Hot-Reload engine watches your source code and restarts your application instantly upon changes. It features a highly intelligent debouncer to prevent rapid sequential rebuilds (e.g., when clicking "Save All").
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.devTitle')">Hot-Reload Watcher</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-text="t('home.explorer.devDesc')">
+                Watches your source files and restarts the app automatically on save, including newly created packages and custom hooks.
               </p>
-              <div class="bg-emerald-500/5 border border-emerald-500/20 p-4 rounded-lg text-[13px] text-emerald-200">
-                Craft compiles the temporary binary directly into your OS's <code>/tmp</code> directory, ensuring your workspace remains clean of intermediate compilation artifacts.
+              <div class="code-surface p-4 rounded-xl font-mono text-[13px]">
+                <span class="text-zinc-500">$</span> <span class="text-white">craft dev</span> -race -- --port 8080
+              </div>
+            </div>
+
+            <div x-show="activeConf === 'scripts'" x-cloak x-transition.opacity>
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.scriptsTitle')">Lifecycle Hooks</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-text="t('home.explorer.scriptsDesc')">
+                Attach code generation, asset builds, or packaging steps directly to build and run events.
+              </p>
+              <div class="grid grid-cols-2 gap-3 text-[13px]">
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <code class="text-zinc-900 dark:text-white font-semibold">pre_build</code>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.preBuildDesc')">Runs before compilation.</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <code class="text-zinc-900 dark:text-white font-semibold">post_build</code>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.postBuildDesc')">Runs after a clean build.</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <code class="text-zinc-900 dark:text-white font-semibold">pre_run</code>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.preRunDesc')">Runs before starting the app.</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-zinc-100/80 dark:bg-white/[0.03] border border-zinc-200/80 dark:border-white/5">
+                  <code class="text-zinc-900 dark:text-white font-semibold">post_run</code>
+                  <p class="text-sec mt-1" x-text="t('home.explorer.postRunDesc')">Runs after the app exits.</p>
+                </div>
               </div>
             </div>
 
             <div x-show="activeConf === 'commands'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">The Task Runner (Commands)</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Craft includes a powerful Task Runner engine. Define custom macros and execute them natively as CLI subcommands to orchestrate your entire development lifecycle gracefully.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-html="t('home.explorer.commandsTitle')">Task Runner &amp; Global Tasks</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-html="t('home.explorer.commandsDesc')">
+                Define project tasks once and run them locally with <code>craft task</code> (<code>craft t</code>) or from any folder with <code>craft t -g &lt;project&gt;</code>.
               </p>
-              
-              <div class="space-y-6 border-t border-white/5 pt-8">
-                <div>
-                  <h4 class="text-white text-sm font-semibold mb-2">1. Custom Envs</h4>
-                  <p class="text-[#666] text-[13px] mb-3">Define <code>envs</code> globally under the commands block. These environment variables are safely injected during any macro execution automatically.</p>
-                </div>
-                <div>
-                  <h4 class="text-white text-sm font-semibold mb-2">2. The Auto-Build Macro (`{APP_BIN_PATH}`)</h4>
-                  <p class="text-[#666] text-[13px] mb-3">Use smart macros like <code>{APP_BIN_PATH}</code> inside your commands. Craft will automatically compile your binary in the background and insert the absolute path to the executable before running the command.</p>
-                </div>
-                <div>
-                  <p class="text-[#666] text-[13px] mb-3">Check out the <a href="docs.html#task-runner" class="text-white underline">Documentation Portal</a> for a deep dive into command composition (<code>$</code>) and OS-specific execution rules.</p>
-                </div>
+              <div class="code-surface p-4 rounded-xl font-mono text-[12.5px] space-y-2 mb-5">
+                <div><span class="text-zinc-500">$</span> <span class="text-white">craft t</span> migrate db --force</div>
+                <div><span class="text-zinc-500">$</span> <span class="text-white">craft t -g</span> craft-api migrate db</div>
               </div>
+              <a href="docs.html#core-features/task-runner" class="text-zinc-900 dark:text-white font-medium text-sm underline underline-offset-4 hover:opacity-80" x-text="t('home.explorer.commandsLink')">Read the Task Runner Guide →</a>
             </div>
 
             <div x-show="activeConf === 'profiles'" x-cloak x-transition.opacity>
-              <h3 class="text-2xl font-semibold text-white mb-4 tracking-tight">Build Workflow Profiles</h3>
-              <p class="text-[#888] text-[15px] leading-relaxed mb-8">
-                Maintain a clean configuration file by organizing specific environments into distinct profiles. Override output paths, platforms, and flags on the fly.
+              <h3 class="text-2xl font-semibold text-zinc-900 dark:text-white mb-3 tracking-tight" x-text="t('home.explorer.profilesTitle')">Build Profiles</h3>
+              <p class="text-sec text-[15px] leading-relaxed mb-6" x-html="t('home.explorer.profilesDesc')">
+                Switch between local, staging, and release settings with a single <code>-P</code> flag instead of maintaining separate scripts.
               </p>
-              <div class="bg-[#050505] p-4 rounded-lg border border-white/5">
-                <code class="font-mono text-[13px] text-gray-400">
-                  <span class="text-gray-600">$</span> <span class="text-white">craft build</span> -P release
-                </code>
-                <p class="text-[#666] text-xs mt-3">
-                  Running this command merges the <code>release</code> profile over the base configuration, overriding the <code>output_dir</code> and aggressively stripping debug symbols.
-                </p>
+              <div class="code-surface p-4 rounded-xl font-mono text-[13px]">
+                <span class="text-zinc-500">$</span> <span class="text-white">craft build</span> -P release
               </div>
             </div>
 
           </div>
         </div>
       </div>
-    </div>
+    </section>
+
   </main>
 
   <!-- Bottom CTA -->
-  <section class="border-t border-white/5 bg-[#050505] py-32 text-center relative overflow-hidden">
-    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-blue-500/5 blur-[120px] rounded-full pointer-events-none"></div>
+  <section class="border-t border-zinc-200/80 dark:border-white/5 bg-zinc-100/70 dark:bg-white/[0.015] py-24 text-center relative overflow-hidden">
     <div class="relative z-10 max-w-2xl mx-auto px-6">
-      <h2 class="text-4xl md:text-5xl font-bold text-white tracking-tight mb-6">Ready to orchestrate your Go workflow?</h2>
-      <p class="text-[#888] text-[17px] mb-10 leading-relaxed">
-        Join the modern era of Go development. Zero configuration required to start, infinitely customizable when you need it.
+      <h2 class="text-3xl md:text-4xl font-bold text-zinc-900 dark:text-white tracking-tight mb-4" x-text="t('home.cta.heading')">Predictable Go builds from one config file.</h2>
+      <p class="text-sec text-[16px] mb-9 leading-relaxed" x-text="t('home.cta.subtitle')">
+        Open source under the MIT license. Works on Linux, macOS, and Windows with zero external runtime dependencies.
       </p>
-      <div class="flex flex-col sm:flex-row justify-center items-center gap-4">
-        <a href="docs.html" class="px-8 py-3.5 rounded-lg bg-white text-black font-semibold hover:bg-gray-200 transition-colors duration-300 w-full sm:w-auto">
+      <div class="flex flex-col sm:flex-row justify-center items-center gap-3.5">
+        <a href="docs.html" class="px-7 py-3 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-semibold hover:opacity-90 transition-opacity w-full sm:w-auto text-[14px]" x-text="t('home.cta.readDocs')">
           Read the Documentation
         </a>
-        <a href="https://github.com/onurartan/craft" target="_blank" class="px-8 py-3.5 rounded-lg bg-white/5 text-white font-medium border border-white/10 hover:bg-white/10 transition-colors duration-300 w-full sm:w-auto flex items-center justify-center gap-2">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
-          Star on GitHub
+        <a href="https://github.com/onurartan/craft" target="_blank" rel="noopener noreferrer" class="px-7 py-3 rounded-lg glass-panel text-zinc-900 dark:text-white font-medium w-full sm:w-auto flex items-center justify-center gap-2 text-[14px]">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+          <span x-text="t('home.cta.starGithub')">Star on GitHub</span>
         </a>
       </div>
     </div>
   </section>
 
   <!-- Footer -->
-  <footer class="border-t border-white/5 bg-[#050505] py-12">
+  <footer class="border-t border-zinc-200/80 dark:border-white/5 py-10">
     <div class="max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-6">
       <div class="flex items-center gap-3">
-        <span class="font-bold text-lg text-white tracking-tight">Craft</span>
-        <span class="text-[#555] text-sm">Professional Go Engine</span>
+        <span class="font-bold text-base text-zinc-900 dark:text-white tracking-tight">Craft</span>
+        <span class="text-mut text-sm" x-html="t('home.footer.tagline')">Go build tool &amp; task runner · MIT License</span>
       </div>
-      <div class="flex gap-6 text-sm text-[#888] font-medium">
-        <a href="docs.html" class="hover:text-white transition-colors">Documentation</a>
-        <a href="https://github.com/onurartan/craft" target="_blank" class="hover:text-white transition-colors">GitHub Repository</a>
+      <div class="flex items-center gap-6 text-sm text-sec font-medium">
+        <a href="docs.html" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.footer.docs')">Docs</a>
+        <a href="docs.html#changelog" class="hover:text-zinc-900 dark:hover:text-white transition-colors" x-text="t('home.footer.changelog')">Changelog</a>
+        <a href="https://github.com/onurartan/craft" target="_blank" rel="noopener noreferrer" aria-label="GitHub" class="hover:text-zinc-900 dark:hover:text-white transition-colors">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+        </a>
       </div>
     </div>
   </footer>
+
+  <script>
+    function siteControl() {
+      return {
+        mode: localStorage.getItem('craft-theme') || 'system',
+        menuOpen: false,
+        lang: window.CRAFT_I18N.getLang(),
+        langMenuOpen: false,
+        languages: window.CRAFT_I18N.LANGUAGES,
+        init() {
+          this.apply();
+          document.documentElement.lang = this.lang;
+          document.title = this.t('home.title');
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+            if (this.mode === 'system') this.apply();
+          });
+        },
+        t(key) {
+          return window.CRAFT_I18N.t(this.lang, key);
+        },
+        langShort() {
+          const found = this.languages.find((l) => l.code === this.lang);
+          return found ? found.short : 'EN';
+        },
+        setLang(code) {
+          this.lang = window.CRAFT_I18N.setLang(code);
+          document.title = this.t('home.title');
+          this.langMenuOpen = false;
+        },
+        set(next) {
+          this.mode = next;
+          localStorage.setItem('craft-theme', next);
+          this.apply();
+          this.menuOpen = false;
+        },
+        apply() {
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = this.mode === 'dark' || (this.mode === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+        }
+      };
+    }
+  </script>
 
 </body>
 </html>

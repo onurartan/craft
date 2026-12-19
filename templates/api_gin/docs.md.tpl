@@ -54,6 +54,6 @@ Your compiled `.exe` (or binary) will be sitting in the `bin/` directory, ready 
 
 ## 📂 Project Structure
 - `main.go`: Application entry point and routing setup.
-- `.craft.yaml`: Your project's core configuration. Use the `commands` section to create custom tasks (like `craft setup` or `craft db-migrate`), and the `minify` section if you decide to serve frontend assets.
+- `.craft.yaml`: Your project's core configuration. Use the `commands` section to create custom tasks (like `craft task setup` or `craft t db-migrate`), and the `minify` section if you decide to serve frontend assets.
 
 Happy coding! 🔥

@@ -1,20 +1,8 @@
-// watcher.go: Implementation of the 'craft dev' command logic.
-// This module orchestrates a recursive filesystem watcher with an event
-// debouncing strategy to manage the hot-reload development cycle.
-//
-// Workflow:
-// 1. Recursive discovery of directories (excluding blacklisted paths).
-// 2. Monitoring of specific extensions (.go, .yaml, .html, etc.).
-// 3. Debouncing rapid events (500ms) to prevent build spamming.
-// 4. Sub-process lifecycle: Terminate -> Clean Old Artifact -> Rebuild -> Start.
-// 5. Graceful shutdown: Resource cleanup on SIGINT/SIGTERM.
-//
-// Copyright (c) 2026 Onurartan/Craft Contributors.
-
 package main
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -38,57 +26,47 @@ func StartDevMode(args []string) error {
 	}
 	defer watcher.Close()
 
-	watchCount := 0
-	excludeCount := 0
-
-	// Recursive directory discovery with error resilience and exclusion logic.
-	if err := filepath.Walk(".", func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			pterm.FgYellow.Printf("[craft] warning: skipping '%s' (reason: %v)\n", path, err)
-			if info != nil && info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if info.IsDir() {
-			name := info.Name()
-			for _, exclude := range cfg.Dev.Watch.ExcludeDirs {
-				if name == exclude {
-					excludeCount++
-					return filepath.SkipDir
-				}
-			}
-			watchCount++
-			return watcher.Add(path)
-		}
-		return nil
-	}); err != nil {
-		pterm.FgRed.Printf("[craft] error scanning directories: %v\n", err)
+	excludeDirs := make(map[string]bool, len(cfg.Dev.Watch.ExcludeDirs))
+	for _, d := range cfg.Dev.Watch.ExcludeDirs {
+		excludeDirs[filepath.ToSlash(filepath.Clean(d))] = true
 	}
 
-	pterm.Println()
-	pterm.FgCyan.Printf("[craft] watching %d directories\n", watchCount)
+	watchedExts := make(map[string]bool, len(cfg.Dev.Watch.IncludeExts))
+	for _, ext := range cfg.Dev.Watch.IncludeExts {
+		if !strings.HasPrefix(ext, ".") {
+			ext = "." + ext
+		}
+		watchedExts[strings.ToLower(ext)] = true
+	}
+
+	watchCount, excludeCount := addWatchTree(watcher, ".", excludeDirs)
+
+	pterm.FgCyan.Printf("Watching %d directories", watchCount)
 	if excludeCount > 0 || len(cfg.Dev.Watch.ExcludeFiles) > 0 {
-		pterm.FgDarkGray.Printf("[craft] excluded %d directories and %d files\n", excludeCount, len(cfg.Dev.Watch.ExcludeFiles))
+		pterm.FgDarkGray.Printf(" (excluded %d dirs, %d files)", excludeCount, len(cfg.Dev.Watch.ExcludeFiles))
 	}
-	pterm.FgDarkGray.Printf("[craft] extensions: %v\n", cfg.Dev.Watch.IncludeExts)
 	pterm.Println()
+	pterm.FgDarkGray.Printf("Extensions: %s\n\n", strings.Join(cfg.Dev.Watch.IncludeExts, ", "))
 
-	var currentProcess *exec.Cmd
-	var lastTempFile string
-
-	// Capture OS signals for graceful shutdown and resource cleanup.
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigChan)
 
-	buildChan := make(chan bool, 1)
-	buildChan <- true
+	buildChan := make(chan struct{}, 1)
+	buildChan <- struct{}{}
 
-	// Event processor goroutine with debounce logic to handle rapid IDE saves.
+	delay := time.Duration(cfg.Dev.Watch.DelayMs) * time.Millisecond
+	if delay <= 0 {
+		delay = 500 * time.Millisecond
+	}
+
 	go func() {
 		var timer *time.Timer
-		delay := time.Duration(cfg.Dev.Watch.DelayMs) * time.Millisecond
+		defer func() {
+			if timer != nil {
+				timer.Stop()
+			}
+		}()
 
 		for {
 			select {
@@ -96,111 +74,173 @@ func StartDevMode(args []string) error {
 				if !ok {
 					return
 				}
-
-				// Skip metadata-only changes (Chmod) to avoid redundant triggers.
-				if event.Op == fsnotify.Chmod {
+				if event.Op&^fsnotify.Chmod == 0 {
 					continue
+				}
+
+				// Dynamically watch newly created subdirectories.
+				if event.Has(fsnotify.Create) {
+					if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
+						if !isExcludedDir(event.Name, info.Name(), excludeDirs) {
+							addWatchTree(watcher, event.Name, excludeDirs)
+						}
+						continue
+					}
 				}
 
 				baseName := filepath.Base(event.Name)
-
-				// Filename-based exclusion check.
-				isExcludedFile := false
-				for _, excFile := range cfg.Dev.Watch.ExcludeFiles {
-					if baseName == excFile || strings.HasSuffix(baseName, excFile) {
-						isExcludedFile = true
-						break
-					}
-				}
-				if isExcludedFile {
+				if isExcludedFile(baseName, cfg.Dev.Watch.ExcludeFiles) {
 					continue
 				}
 
-				// Extension-based inclusion check.
-				ext := filepath.Ext(event.Name)
-				isWatchedExt := false
-				for _, incExt := range cfg.Dev.Watch.IncludeExts {
-					cleanExt := incExt
-					if !strings.HasPrefix(cleanExt, ".") {
-						cleanExt = "." + cleanExt
-					}
-					if ext == cleanExt {
-						isWatchedExt = true
-						break
-					}
-				}
-
-				if isWatchedExt {
+				if watchedExts[strings.ToLower(filepath.Ext(event.Name))] {
+					changed := filepath.ToSlash(event.Name)
 					if timer != nil {
 						timer.Stop()
 					}
 					timer = time.AfterFunc(delay, func() {
-						cleanName := strings.Replace(event.Name, "\\", "/", -1)
-						pterm.FgCyan.Printf("\n[craft] file changed: %s\n", cleanName)
-						buildChan <- true
+						UI.PrintRunStatus("Changed", changed, runBuildStyle)
+						select {
+						case buildChan <- struct{}{}:
+						default:
+						}
 					})
 				}
-			case <-watcher.Errors:
+			case err, ok := <-watcher.Errors:
+				if !ok {
+					return
+				}
+				pterm.Warning.Printf("Watcher error: %v\n", err)
 			}
 		}
 	}()
 
-	// Orchestration loop: Manages the build -> run -> kill lifecycle.
+	var currentProcess *exec.Cmd
+	var processDone chan struct{}
+	var lastTempFile string
+
+	stopProcess := func() {
+		if currentProcess != nil && currentProcess.Process != nil {
+			select {
+			case <-processDone:
+				// Child already exited and was reaped.
+			default:
+				_ = currentProcess.Process.Kill()
+				<-processDone
+			}
+			currentProcess = nil
+			processDone = nil
+		}
+		if lastTempFile != "" {
+			_ = os.Remove(lastTempFile)
+			lastTempFile = ""
+		}
+	}
+	defer stopProcess()
+
 	for {
 		select {
 		case <-buildChan:
-			// Terminate previous instance and wait for port release.
-			if currentProcess != nil && currentProcess.Process != nil {
-				_ = currentProcess.Process.Kill()
-				_ = currentProcess.Wait()
-			}
+			stopProcess()
 
-			// Atomic cleanup of the previous binary.
-			if lastTempFile != "" {
-				_ = os.Remove(lastTempFile)
-			}
-
-			pterm.FgYellow.Println("building...")
-
-			tmpFilePath := getTempFilePath()
-			lastTempFile = tmpFilePath
-
-			res := Builder.Compile(BuildTarget{OS: runtime.GOOS, Arch: runtime.GOARCH}, tmpFilePath, true, true)
-
-			if res.ErrorMsg != "" {
-				PrintParsedError(runtime.GOOS+"/"+runtime.GOARCH, res.ErrorMsg)
+			if err := RunScriptHook("pre_build", cfg.Scripts.PreBuild); err != nil {
+				pterm.Error.Printf("pre_build hook failed: %v\n", err)
 				continue
 			}
 
-			pterm.FgMagenta.Printf("building success in %s\n", res.Duration.Round(time.Millisecond))
-			pterm.FgGreen.Println("running...")
+			UI.PrintRunStatus("Building", cfg.Name+"...", runBuildStyle)
 
-			currentProcess = exec.Command(tmpFilePath, args...)
-			currentProcess.Stdout = os.Stdout
-			currentProcess.Stderr = os.Stderr
-			currentProcess.Stdin = os.Stdin
+			tmpFilePath := getTempFilePath()
 
-			if err := currentProcess.Start(); err != nil {
-				pterm.FgRed.Printf("failed to start process: %v\n", err)
+			target := BuildTarget{OS: runtime.GOOS, Arch: runtime.GOARCH}
+			res := Builder.Compile(target, tmpFilePath, true, true)
+			if res.ErrorMsg != "" && fixMissingModules(res.ErrorMsg) {
+				res = Builder.Compile(target, tmpFilePath, true, true)
 			}
+
+			if res.ErrorMsg != "" {
+				_ = os.Remove(tmpFilePath)
+				PrintParsedError(target.OS+"/"+target.Arch, res.ErrorMsg)
+				continue
+			}
+
+			if err := RunScriptHook("post_build", cfg.Scripts.PostBuild); err != nil {
+				_ = os.Remove(tmpFilePath)
+				pterm.Error.Printf("post_build hook failed: %v\n", err)
+				continue
+			}
+
+			UI.PrintRunStatus("Finished", "in "+formatRunDuration(res.Duration), runDoneStyle)
+			UI.PrintRunStatus("Running", cfg.Name, runDoneStyle)
+
+			cmd := exec.Command(tmpFilePath, args...)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			cmd.Stdin = os.Stdin
+
+			if err := cmd.Start(); err != nil {
+				_ = os.Remove(tmpFilePath)
+				pterm.Error.Printf("Failed to start process: %v\n", err)
+				continue
+			}
+
+			// Reap child process immediately upon exit so it never stays a zombie while idle.
+			done := make(chan struct{})
+			go func(c *exec.Cmd, ch chan struct{}) {
+				_ = c.Wait()
+				close(ch)
+			}(cmd, done)
+
+			currentProcess = cmd
+			processDone = done
+			lastTempFile = tmpFilePath
 
 		case <-sigChan:
 			pterm.Println()
-			pterm.FgYellow.Println("[craft] shutting down gracefully...")
-
-			if currentProcess != nil && currentProcess.Process != nil {
-				_ = currentProcess.Process.Kill()
-				_ = currentProcess.Wait()
-			}
-
-			if lastTempFile != "" {
-				_ = os.Remove(lastTempFile)
-			}
-
-			pterm.FgGreen.Println("[craft] cleanup complete. bye!")
 			return nil
 		}
 	}
+}
+
+func addWatchTree(watcher *fsnotify.Watcher, root string, excludeDirs map[string]bool) (watched, excluded int) {
+	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			pterm.Warning.Printf("Skipping '%s' (%v)\n", path, err)
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if path != "." && isExcludedDir(path, d.Name(), excludeDirs) {
+			excluded++
+			return filepath.SkipDir
+		}
+		if err := watcher.Add(path); err != nil {
+			pterm.Warning.Printf("Could not watch '%s' (%v)\n", path, err)
+			return nil
+		}
+		watched++
+		return nil
+	}); err != nil {
+		pterm.Error.Printf("Error scanning directories: %v\n", err)
+	}
+	return watched, excluded
+}
+
+func isExcludedDir(path, name string, excludeDirs map[string]bool) bool {
+	return excludeDirs[name] || excludeDirs[filepath.ToSlash(filepath.Clean(path))]
+}
+
+func isExcludedFile(baseName string, excludeFiles []string) bool {
+	for _, exc := range excludeFiles {
+		if baseName == exc || strings.HasSuffix(baseName, exc) {
+			return true
+		}
+	}
+	return false
 }
 
 func getTempFilePath() string {

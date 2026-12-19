@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
-	"time"
 
 	"github.com/pterm/pterm"
 )
@@ -22,26 +21,29 @@ type TemplateData struct {
 
 func ExecuteCreateProcess() error {
 	pterm.Println()
-	pterm.Printf("▲ %s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("Craft Scaffolding Wizard"))
+	pterm.Printf("▲ %s\n\n", pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprint("Create Project"))
 
-	// 1. Select Project Type
-	projectType, _ := pterm.DefaultInteractiveSelect.
+	projectType, err := pterm.DefaultInteractiveSelect.
 		WithOptions([]string{"REST API Server", "CLI Tool (Cobra)"}).
 		WithDefaultText(pterm.FgLightGreen.Sprint("?") + pterm.FgDarkGray.Sprint(" What type of project do you want to create?")).
 		Show()
+	if err != nil {
+		return err
+	}
 
-	pterm.Println() // Add spacing
+	pterm.Println()
 
-	var framework string
-	templateDir := ""
-
+	var templateDir string
 	if projectType == "REST API Server" {
-		framework, _ = pterm.DefaultInteractiveSelect.
+		framework, err := pterm.DefaultInteractiveSelect.
 			WithOptions([]string{"Fiber (Fastest)", "Gin (Most Popular)"}).
 			WithDefaultText(pterm.FgLightGreen.Sprint("?") + pterm.FgDarkGray.Sprint(" Which web framework do you prefer?")).
 			Show()
+		if err != nil {
+			return err
+		}
 
-		pterm.Println() // Add spacing
+		pterm.Println()
 
 		if framework == "Fiber (Fastest)" {
 			templateDir = "templates/api_fiber"
@@ -52,21 +54,25 @@ func ExecuteCreateProcess() error {
 		templateDir = "templates/cli"
 	}
 
-	// 2. Select Project Name
-	projectName, _ := pterm.DefaultInteractiveTextInput.
+	projectName, err := pterm.DefaultInteractiveTextInput.
 		WithDefaultText(pterm.FgLightGreen.Sprint("?") + pterm.FgDarkGray.Sprint(" What is the project/module name? ") + pterm.FgWhite.Sprint("(e.g. my-awesome-api)")).
 		Show()
+	if err != nil {
+		return err
+	}
 
 	if projectName == "" {
 		return fmt.Errorf("project name cannot be empty")
 	}
 
-	pterm.Println() // Add spacing
+	pterm.Println()
 
-	// 3. Select Output Directory
-	outDir, _ := pterm.DefaultInteractiveTextInput.
+	outDir, err := pterm.DefaultInteractiveTextInput.
 		WithDefaultText(pterm.FgLightGreen.Sprint("?") + pterm.FgDarkGray.Sprint(" Where should we create it? ") + pterm.FgWhite.Sprintf("(default: ./%s)", projectName)).
 		Show()
+	if err != nil {
+		return err
+	}
 
 	if outDir == "" {
 		outDir = projectName
@@ -83,10 +89,8 @@ func ExecuteCreateProcess() error {
 		return fmt.Errorf("failed to create project directory: %v", err)
 	}
 
-	// 5. Generate Files
 	pterm.Println()
 	spinner, _ := pterm.DefaultSpinner.Start(fmt.Sprintf("Scaffolding %s in %s...", pterm.FgCyan.Sprint(projectName), outDir))
-	time.Sleep(500 * time.Millisecond) // Artificial delay for premium feel
 
 	entries, err := templateFiles.ReadDir(templateDir)
 	if err != nil {
@@ -107,11 +111,13 @@ func ExecuteCreateProcess() error {
 		// Parse as template
 		t, err := template.New(entry.Name()).Parse(string(content))
 		if err != nil {
+			spinner.Fail("Failed to parse template " + entry.Name())
 			return err
 		}
 
 		var parsed bytes.Buffer
 		if err := t.Execute(&parsed, data); err != nil {
+			spinner.Fail("Failed to render template " + entry.Name())
 			return err
 		}
 
@@ -119,13 +125,12 @@ func ExecuteCreateProcess() error {
 		outFile := filepath.Join(absOutDir, outName)
 
 		if err := os.WriteFile(outFile, parsed.Bytes(), 0644); err != nil {
+			spinner.Fail("Failed to write " + outName)
 			return err
 		}
 	}
 
-	// 6. Initialize Go Module
 	spinner.UpdateText("Initializing go.mod...")
-	time.Sleep(500 * time.Millisecond) // Artificial delay for premium feel
 
 	modCmd, err := BuildGoCommand("mod", "init", projectName)
 	if err != nil {
@@ -135,20 +140,21 @@ func ExecuteCreateProcess() error {
 		if err := modCmd.Run(); err != nil {
 			spinner.Warning("Failed to initialize go module automatically. Please run 'go mod init' manually.")
 		} else {
-			// Run go mod tidy to fetch dependencies
 			spinner.UpdateText("Fetching dependencies (go mod tidy)...")
 			tidyCmd, tidyErr := BuildGoCommand("mod", "tidy")
 			if tidyErr == nil {
 				tidyCmd.Dir = absOutDir
-				tidyCmd.Run()
+				_ = tidyCmd.Run()
 			}
 		}
 	}
 
-	// Generate craft.yaml
-	GenerateDefaultConfig(filepath.Join(absOutDir, ConfigFileName), projectName)
+	if err := GenerateDefaultConfig(filepath.Join(absOutDir, ConfigFileName), projectName); err != nil {
+		spinner.Fail("Failed to write configuration")
+		return err
+	}
 
-	spinner.Success("Project successfully scaffolded!")
+	spinner.Success("Project created.")
 
 	pterm.Println()
 	pterm.Info.Println("Next steps:")

@@ -83,3 +83,52 @@ func TestResolveMacros(t *testing.T) {
 		})
 	}
 }
+
+func TestExecuteTask_UserDefinedOnly(t *testing.T) {
+	originalConfig := AppConfig
+	defer func() { AppConfig = originalConfig }()
+
+	AppConfig = Config{
+		Name: "TestApp",
+		Commands: map[string]interface{}{
+			"envs":  map[string]interface{}{"FOO": "bar"},
+			"greet": "echo hello",
+			"migrate": map[string]interface{}{
+				"db": "echo db {ARGS}",
+			},
+			"cycleA": "$cycleB",
+			"cycleB": "$cycleA",
+		},
+	}
+
+	// Built-in craft commands like 'dev' or 'build' must NOT run via 'craft run' unless defined under commands.
+	if err := ExecuteTask([]string{"dev"}); err == nil {
+		t.Fatal("expected error for undefined task 'dev', got nil")
+	}
+
+	// Reserved 'envs' block must not be treated as a runnable task.
+	if err := ExecuteTask([]string{"envs"}); err == nil {
+		t.Fatal("expected error when trying to execute 'envs', got nil")
+	}
+
+	// Calling a task group without a sub-task must explain available sub-tasks.
+	if err := ExecuteTask([]string{"migrate"}); err == nil || !strings.Contains(err.Error(), "migrate db") {
+		t.Fatalf("expected group hint containing 'migrate db', got: %v", err)
+	}
+
+	// Nested task resolution with extra flags/args must succeed.
+	if err := ExecuteTask([]string{"migrate", "db", "--force"}); err != nil {
+		t.Fatalf("expected nested task 'migrate db --force' to succeed, got: %v", err)
+	}
+
+	// User-defined task with same name as a built-in command works only when explicitly defined.
+	AppConfig.Commands["dev"] = "echo custom-dev"
+	if err := ExecuteTask([]string{"dev"}); err != nil {
+		t.Fatalf("expected user-defined 'dev' task to succeed, got: %v", err)
+	}
+
+	// Circular task references must abort cleanly.
+	if err := ExecuteTask([]string{"cycleA"}); err == nil || !strings.Contains(err.Error(), "maximum task depth") {
+		t.Fatalf("expected max depth error for circular reference, got: %v", err)
+	}
+}

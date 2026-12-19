@@ -4,7 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Craft Documentation</title>
+
+  <!-- Prevent theme flash before first paint (synced with index.html) -->
+  <script>
+    (function () {
+      const saved = localStorage.getItem('craft-theme') || 'system';
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = saved === 'dark' || (saved === 'system' && prefersDark);
+      document.documentElement.classList.toggle('dark', isDark);
+    })();
+  </script>
   
+  <script src="i18n.js"></script>
+  <script src="ai-search.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -21,7 +33,8 @@
   <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      mermaid.initialize({ startOnLoad: false, theme: 'dark' });
+      const isDark = document.documentElement.classList.contains('dark');
+      mermaid.initialize({ startOnLoad: false, theme: isDark ? 'dark' : 'neutral' });
     });
   </script>
   
@@ -40,13 +53,14 @@
             mono: ['"JetBrains Mono"', 'monospace']
           },
           colors: {
-            background: '#000000',
-            surface: '#0A0A0A',
-            border: 'rgba(255, 255, 255, 0.08)',
+            background: 'var(--bg-page)',
+            surface: 'var(--bg-surface)',
+            elevated: 'var(--bg-elevated)',
+            border: 'var(--border-subtle)',
             text: {
-              primary: '#EDEDED',
-              secondary: '#888888',
-              muted: '#666666'
+              primary: 'var(--text-primary)',
+              secondary: 'var(--text-secondary)',
+              muted: 'var(--text-muted)'
             }
           }
         }
@@ -55,92 +69,149 @@
   </script>
 
   <style>
-    body { 
-      background-color: #000; 
-      color: #ededed; 
-      -webkit-font-smoothing: antialiased; 
-      -moz-osx-font-smoothing: grayscale;
+    :root {
+      --bg-page: #fafafa;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f4f4f5;
+      --bg-code: #141416;
+      --bg-nav: rgba(250, 250, 250, 0.84);
+      --border-subtle: rgba(0, 0, 0, 0.08);
+      --border-hover: rgba(0, 0, 0, 0.16);
+      --text-primary: #111113;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
+      --inline-code-bg: rgba(0, 0, 0, 0.045);
     }
-    ::selection { background: rgba(255,255,255,0.15); color: #fff; }
+
+    html.dark {
+      --bg-page: #0d0d0f;
+      --bg-surface: #151517;
+      --bg-elevated: #1b1b1e;
+      --bg-code: #101012;
+      --bg-nav: rgba(13, 13, 15, 0.82);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.16);
+      --text-primary: #ededed;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --inline-code-bg: rgba(255, 255, 255, 0.05);
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    ::selection { background: rgba(161, 161, 170, 0.25); }
+
+    .docs-nav {
+      background-color: var(--bg-nav);
+      border-bottom: 1px solid var(--border-subtle);
+    }
 
     /* Custom Scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.25); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(161, 161, 170, 0.4); }
 
-    /* Linear/Vercel Premium Prose */
-    .prose { 
-      color: #888; 
-      font-size: 15px; 
-      line-height: 1.8; 
+    /* Unified Neutral Prose */
+    .prose {
+      color: var(--text-secondary);
+      font-size: 15px;
+      line-height: 1.8;
     }
-    .prose h1 { 
-      color: #fff; 
-      font-size: 2.25rem; 
-      font-weight: 600; 
-      letter-spacing: -0.04em; 
-      margin-bottom: 2rem; 
-      line-height: 1.2; 
+    .prose h1 {
+      color: var(--text-primary);
+      font-size: 2.25rem;
+      font-weight: 600;
+      letter-spacing: -0.04em;
+      margin-bottom: 2rem;
+      line-height: 1.2;
     }
-    .prose h2 { 
-      color: #fff; 
-      font-size: 1.5rem; 
-      font-weight: 600; 
-      letter-spacing: -0.03em; 
-      margin-top: 3.5rem; 
-      margin-bottom: 1.5rem; 
-      border-bottom: 1px solid rgba(255,255,255,0.06); 
-      padding-bottom: 0.75rem; 
+    .prose h2 {
+      color: var(--text-primary);
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      margin-top: 3.5rem;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 0.75rem;
     }
-    .prose h3 { 
-      color: #ededed; 
-      font-size: 1.125rem; 
-      font-weight: 500; 
-      letter-spacing: -0.02em; 
-      margin-top: 2rem; 
-      margin-bottom: 1rem; 
+    .prose h3 {
+      color: var(--text-primary);
+      font-size: 1.125rem;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      margin-top: 2rem;
+      margin-bottom: 1rem;
     }
     .prose p { margin-bottom: 1.5rem; }
     .prose ul { list-style-type: none; padding-left: 0; margin-bottom: 1.5rem; }
+    .prose ol { list-style-type: decimal; padding-left: 1.5rem; margin-bottom: 1.5rem; }
     .prose li { position: relative; padding-left: 1.25rem; margin-bottom: 0.5rem; }
-    .prose li::before { 
-      content: ""; 
-      position: absolute; 
-      left: 0; 
-      top: 0.65rem; 
-      width: 4px; 
-      height: 4px; 
-      border-radius: 50%; 
-      background: rgba(255,255,255,0.2); 
+    .prose ol li { padding-left: 0.25rem; }
+    .prose ul li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.65rem;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+
+    /* Tables */
+    .prose table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 2rem 0;
+      font-size: 13.5px;
+    }
+    .prose th {
+      text-align: left;
+      font-weight: 600;
+      color: var(--text-primary);
+      padding: 0.65rem 0.85rem;
+      border-bottom: 1px solid var(--border-hover);
+      background-color: var(--bg-surface);
+    }
+    .prose td {
+      padding: 0.65rem 0.85rem;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
     }
 
     /* Links */
-    .prose a { 
-      color: #fff; 
-      text-decoration: none; 
-      border-bottom: 1px solid rgba(255,255,255,0.2); 
-      transition: all 0.2s ease; 
+    .prose a {
+      color: var(--text-primary);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border-hover);
+      transition: all 0.2s ease;
     }
-    .prose a:hover { border-color: #fff; color: #fff; }
+    .prose a:hover { border-color: var(--text-primary); }
 
     /* Inline Code */
     .prose code:not([class*="language-"]) {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.85em;
       padding: 0.15rem 0.35rem;
-      background-color: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.08);
+      background-color: var(--inline-code-bg);
+      border: 1px solid var(--border-subtle);
       border-radius: 4px;
-      color: #ededed;
+      color: var(--text-primary);
     }
 
-    /* Code Blocks */
+    /* Code Blocks (always crisp dark surface for Prism Tomorrow) */
     .prose pre {
-      background-color: #0A0A0A !important;
+      background-color: var(--bg-code) !important;
       padding: 1.25rem !important;
-      border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
       overflow-x: auto;
       margin: 2rem 0;
       position: relative;
@@ -152,11 +223,11 @@
       top: 0; right: 0;
       padding: 0.25rem 0.75rem;
       font-size: 0.7rem;
-      color: #666;
+      color: #a1a1aa;
       font-family: 'Inter', sans-serif;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      opacity: 0.5;
+      opacity: 0.55;
       transition: opacity 0.2s ease;
     }
     .prose pre.group:hover::before {
@@ -167,20 +238,20 @@
       border: none;
       padding: 0;
       font-size: 13px !important;
-      color: #888;
+      color: #d4d4d8;
       font-family: 'JetBrains Mono', monospace;
       text-shadow: none !important;
     }
-    
-    .prose strong { color: #ededed; font-weight: 600; }
-    .prose blockquote { 
-      border-left: 2px solid rgba(255,255,255,0.1); 
-      padding-left: 1.25rem; 
-      color: #666; 
-      font-style: normal; 
+
+    .prose strong { color: var(--text-primary); font-weight: 600; }
+    .prose blockquote {
+      border-left: 2px solid var(--border-hover);
+      padding-left: 1.25rem;
+      color: var(--text-muted);
+      font-style: normal;
       margin: 2rem 0;
     }
-    .prose hr { border-color: rgba(255,255,255,0.06); margin: 3rem 0; }
+    .prose hr { border-color: var(--border-subtle); margin: 3rem 0; }
 
     /* Fade-in Animation */
     [x-cloak] { display: none !important; }
@@ -196,23 +267,24 @@
     <div x-show="mobileMenuOpen" x-transition.opacity @click="mobileMenuOpen = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden" style="display: none;"></div>
 
     <!-- Sidebar -->
-    <aside :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'" class="fixed lg:static inset-y-0 left-0 w-64 lg:w-[280px] shrink-0 border-r border-border bg-background flex flex-col h-full z-50 transform transition-transform duration-300 lg:translate-x-0">
+    <aside :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'" class="fixed lg:static inset-y-0 left-0 w-64 lg:w-[280px] shrink-0 border-r border-border bg-surface flex flex-col h-full z-50 transform transition-transform duration-300 lg:translate-x-0">
       
       <!-- Logo Header -->
-      <div class="h-14 flex items-center px-6 shrink-0">
-        <a href="index.html"  class="flex items-center group">
-          <span class="font-bold text-lg tracking-tight text-white">Craft Docs</span>
+      <div class="h-14 flex items-center justify-between px-6 shrink-0 border-b border-border">
+        <a href="index.html" class="flex items-center gap-2 group hover:opacity-80 transition-opacity">
+          <span class="font-bold text-lg tracking-tight text-text-primary">Craft</span>
+          <span class="text-xs font-medium text-text-muted" x-text="t('docs.docsBadge')">Docs</span>
         </a>
       </div>
 
       <!-- Search Input in Sidebar -->
-      <div class="px-4 py-2 shrink-0 border-b border-white/5">
-        <button @click="openSearch()" class="w-full flex items-center justify-between px-3 py-2 text-sm text-text-secondary bg-[#050505] border border-border rounded-lg hover:border-white/20 transition-colors group">
+      <div class="px-4 py-3 shrink-0 border-b border-border">
+        <button @click="openSearch()" class="w-full flex items-center justify-between px-3 py-2 text-sm text-text-secondary bg-background border border-border rounded-lg hover:border-zinc-400 dark:hover:border-white/20 transition-colors group">
           <div class="flex items-center gap-2">
             <svg class="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <span class="opacity-70 group-hover:opacity-100 transition-opacity">Search docs...</span>
+            <span class="opacity-75 group-hover:opacity-100 transition-opacity" x-text="t('docs.searchTrigger')">Search docs...</span>
           </div>
-          <kbd class="hidden lg:inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-text-secondary bg-background border border-border rounded opacity-70">
+          <kbd class="hidden lg:inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-text-muted bg-surface border border-border rounded">
             <span class="text-xs">⌘</span>K
           </kbd>
         </button>
@@ -223,18 +295,18 @@
         <!-- Document Links -->
         <template x-if="!isLoading && !error && docs.length > 0">
           <div>
-            <template x-for="group in groups" :key="group.title">
+            <template x-for="group in groups" :key="group.key">
               <div class="mb-6">
-                <div class="mb-2 px-3 text-[11px] font-semibold tracking-wider text-text-muted uppercase" x-text="group.title"></div>
+                <div class="mb-2 px-3 text-[11px] font-semibold tracking-wider text-text-muted uppercase" x-text="t('docs.groups.' + group.key)"></div>
                 <ul class="space-y-0.5">
-                  <template x-for="item in group.items" :key="item.docName || item.title">
+                  <template x-for="item in group.items" :key="item.docName || item.key">
                     <li>
                       <!-- File -->
                       <template x-if="item.type === 'file' && item.docObj">
                         <button @click="loadDoc(item.docObj)" 
-                                class="w-full text-left px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 capitalize rounded-md flex items-center justify-between group"
-                                :class="activeDoc && activeDoc.name === item.docObj.name ? 'text-white bg-white/5' : 'text-text-secondary hover:text-white hover:bg-white/[0.02]'">
-                          <span x-text="item.title || formatName(item.docObj.name)"></span>
+                                class="w-full text-left px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 rounded-md flex items-center justify-between group"
+                                :class="activeDoc && activeDoc.name === item.docObj.name ? 'text-text-primary bg-zinc-200/70 dark:bg-white/[0.07]' : 'text-text-secondary hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-white/[0.04]'">
+                          <span x-text="docLabel(item.docName)"></span>
                         </button>
                       </template>
                       
@@ -242,9 +314,9 @@
                       <template x-if="item.type === 'folder'">
                         <div>
                           <button @click="item.expanded = !item.expanded; if(item.indexDocObj) loadDoc(item.indexDocObj);" 
-                                  class="w-full text-left px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 capitalize rounded-md flex items-center justify-between group"
-                                  :class="(activeDoc && (activeDoc.name === item.indexDocName || item.children.some(c => c.docName === activeDoc.name))) ? 'text-white bg-white/5' : 'text-text-secondary hover:text-white hover:bg-white/[0.02]'">
-                            <span x-text="item.title"></span>
+                                  class="w-full text-left px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 rounded-md flex items-center justify-between group"
+                                  :class="(activeDoc && (activeDoc.name === item.indexDocName || item.children.some(c => c.docName === activeDoc.name))) ? 'text-text-primary bg-zinc-200/70 dark:bg-white/[0.07]' : 'text-text-secondary hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-white/[0.04]'">
+                            <span x-text="t('docs.items.' + item.key)"></span>
                             <svg class="w-3.5 h-3.5 opacity-50 transition-transform duration-200" 
                                  :class="item.expanded ? 'rotate-90' : ''" 
                                  fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
@@ -255,13 +327,13 @@
                                x-transition:enter="transition ease-out duration-200"
                                x-transition:enter-start="opacity-0 -translate-y-2"
                                x-transition:enter-end="opacity-100 translate-y-0"
-                               class="pl-4 mt-1 border-l border-white/5 ml-3 space-y-0.5">
+                               class="pl-4 mt-1 border-l border-border ml-3 space-y-0.5">
                             <template x-for="child in item.children" :key="child.docName">
                               <template x-if="child.docObj">
                                 <button @click="loadDoc(child.docObj)" 
-                                        class="w-full text-left px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 capitalize rounded-md flex items-center justify-between group"
-                                        :class="activeDoc && activeDoc.name === child.docObj.name ? 'text-blue-400 bg-blue-500/10' : 'text-text-muted hover:text-white hover:bg-white/[0.02]'">
-                                  <span x-text="child.title || formatName(child.docObj.name)"></span>
+                                        class="w-full text-left px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 rounded-md flex items-center justify-between group"
+                                        :class="activeDoc && activeDoc.name === child.docObj.name ? 'text-text-primary font-semibold bg-zinc-200/70 dark:bg-white/[0.07]' : 'text-text-muted hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-white/[0.04]'">
+                                  <span x-text="docLabel(child.docName)"></span>
                                 </button>
                               </template>
                             </template>
@@ -278,17 +350,17 @@
         
         <!-- Sidebar Error -->
         <template x-if="error">
-          <div class="px-3 py-2 text-xs text-red-400 border border-red-500/10 rounded bg-red-500/5">
+          <div class="px-3 py-2 text-xs text-red-500 dark:text-red-400 border border-red-500/20 rounded bg-red-500/5" x-text="t('docs.syncError')">
             Failed to sync repository.
           </div>
         </template>
       </nav>
 
-      <!-- Footer / External Links -->
-      <div class="p-4 shrink-0">
-        <a href="https://github.com/onurartan/craft" target="_blank" class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-text-secondary hover:text-white transition-colors rounded-md hover:bg-white/[0.02]">
-          <svg class="w-4 h-4 opacity-70" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
-          GitHub Repository
+      <!-- Footer / Home Link -->
+      <div class="p-3 border-t border-border shrink-0">
+        <a href="index.html" class="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-text-secondary hover:text-text-primary transition-colors rounded-md hover:bg-zinc-100 dark:hover:bg-white/[0.04]">
+          <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/></svg>
+          <span x-text="t('docs.backHome')">Back to Home</span>
         </a>
       </div>
     </aside>
@@ -297,27 +369,117 @@
     <main class="flex-1 flex flex-col h-full bg-background relative overflow-hidden">
       
       <!-- Top Navbar -->
-      <nav class="h-14 border-b border-border bg-background/80 backdrop-blur-md flex items-center justify-between px-4 lg:px-8 sticky top-0 z-10 shrink-0">
-        <div class="flex items-center gap-2 text-[13px] font-medium tracking-tight">
+      <nav class="docs-nav h-14 backdrop-blur-md flex items-center justify-between px-4 lg:px-8 sticky top-0 z-10 shrink-0">
+        <div class="flex items-center gap-2 text-[13px] font-medium tracking-tight min-w-0">
           <!-- Mobile Hamburger Button -->
-          <button @click="mobileMenuOpen = true" class="mr-2 lg:hidden p-1.5 -ml-1.5 text-text-secondary hover:text-white rounded-md hover:bg-white/5 transition-colors">
+          <button @click="mobileMenuOpen = true" class="mr-2 lg:hidden p-1.5 -ml-1.5 text-text-secondary hover:text-text-primary rounded-md hover:bg-zinc-200/60 dark:hover:bg-white/5 transition-colors">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
           </button>
-          <span class="text-text-secondary">Craft</span>
-          <span class="text-border">/</span>
-          <span class="text-text-secondary">Docs</span>
+          <a href="index.html" class="text-text-secondary hover:text-text-primary transition-colors">Craft</a>
+          <span class="text-text-muted">/</span>
+          <span class="text-text-secondary" x-text="t('docs.docsBadge')">Docs</span>
           <template x-if="activeDoc">
-            <div class="flex items-center gap-2">
-               <span class="text-border">/</span>
-               <span class="text-text-primary capitalize" x-text="formatName(activeDoc.name)"></span>
+            <div class="flex items-center gap-2 truncate">
+               <span class="text-text-muted">/</span>
+               <span class="text-text-primary truncate" x-text="docLabel(activeDoc.name)"></span>
                <template x-if="activeDocIsDeprecated">
-                 <span class="px-1.5 py-0.5 ml-2 text-[10px] font-bold tracking-wider text-orange-400 bg-orange-500/10 border border-orange-500/20 rounded-md uppercase">Deprecated</span>
+                 <span class="px-1.5 py-0.5 ml-2 text-[10px] font-bold tracking-wider text-orange-500 dark:text-orange-400 bg-orange-500/10 border border-orange-500/20 rounded-md uppercase shrink-0" x-text="t('docs.deprecated')">Deprecated</span>
                </template>
             </div>
           </template>
         </div>
-        <div class="flex items-center">
-          <div class="text-[11px] font-mono text-text-muted px-2 py-0.5 rounded border border-border bg-surface">v0.2.0</div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="hidden sm:block text-[11px] font-mono text-text-muted px-2 py-1 rounded border border-border bg-surface">v1.0.0</div>
+
+          <!-- Language Dropdown -->
+          <div class="relative" @click.outside="langMenuOpen = false">
+            <button @click="langMenuOpen = !langMenuOpen; themeMenuOpen = false"
+                    type="button"
+                    :aria-label="t('lang.label')"
+                    :title="t('lang.label')"
+                    class="h-8 px-2 rounded-lg border border-border bg-surface hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center gap-1.5 text-xs font-medium transition-colors">
+              <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
+              </svg>
+              <span class="font-mono text-[11px]" x-text="langShort()">EN</span>
+            </button>
+
+            <div x-show="langMenuOpen" x-cloak x-transition.origin.top.right
+                 class="absolute right-0 mt-2 w-40 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#1a1a1d] shadow-xl py-1.5 text-[13px] z-50">
+              <template x-for="item in languages" :key="item.code">
+                <button @click="setLang(item.code)" type="button"
+                        class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                        :class="lang === item.code ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+                  <span class="flex items-center gap-2">
+                    <span class="font-mono text-[10px] opacity-60 w-5" x-text="item.short"></span>
+                    <span x-text="item.name"></span>
+                  </span>
+                  <span x-show="lang === item.code" class="text-xs">✓</span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Theme Dropdown (System / Light / Dark) -->
+          <div class="relative" @click.outside="themeMenuOpen = false">
+            <button @click="themeMenuOpen = !themeMenuOpen; langMenuOpen = false"
+                    type="button"
+                    :aria-label="t('theme.label')"
+                    :title="t('theme.label')"
+                    class="w-8 h-8 rounded-lg border border-border bg-surface hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors">
+              <svg x-show="themeMode === 'light'" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+              </svg>
+              <svg x-show="themeMode === 'dark'" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+              </svg>
+              <svg x-show="themeMode === 'system'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" />
+              </svg>
+            </button>
+
+            <div x-show="themeMenuOpen" x-cloak x-transition.origin.top.right
+                 class="absolute right-0 mt-2 w-36 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#1a1a1d] shadow-xl py-1.5 text-[13px] z-50">
+              <button @click="setTheme('system')" type="button"
+                      class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                      :class="themeMode === 'system' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+                <span class="flex items-center gap-2">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" /></svg>
+                  <span x-text="t('theme.system')">System</span>
+                </span>
+                <span x-show="themeMode === 'system'" class="text-xs">✓</span>
+              </button>
+              <button @click="setTheme('light')" type="button"
+                      class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                      :class="themeMode === 'light' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+                <span class="flex items-center gap-2">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>
+                  <span x-text="t('theme.light')">Light</span>
+                </span>
+                <span x-show="themeMode === 'light'" class="text-xs">✓</span>
+              </button>
+              <button @click="setTheme('dark')" type="button"
+                      class="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors"
+                      :class="themeMode === 'dark' ? 'text-zinc-900 dark:text-white font-semibold' : 'text-zinc-600 dark:text-zinc-400'">
+                <span class="flex items-center gap-2">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" /></svg>
+                  <span x-text="t('theme.dark')">Dark</span>
+                </span>
+                <span x-show="themeMode === 'dark'" class="text-xs">✓</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- GitHub Icon Button -->
+          <a href="https://github.com/onurartan/craft" target="_blank" rel="noopener noreferrer"
+             aria-label="GitHub repository"
+             title="GitHub"
+             class="w-8 h-8 rounded-lg border border-border bg-surface hover:bg-elevated text-text-secondary hover:text-text-primary flex items-center justify-center transition-colors">
+            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+            </svg>
+          </a>
         </div>
       </nav>
 
@@ -335,9 +497,9 @@
             <div class="w-12 h-12 mb-6 rounded-lg border border-border bg-surface flex items-center justify-center text-text-muted">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
-            <h2 class="text-xl font-semibold text-white mb-2 tracking-tight">Documentation not found</h2>
-            <p class="text-[14px] text-text-secondary leading-relaxed max-w-lg">
-              Unable to fetch the <code class="text-white bg-surface px-1 py-0.5 rounded border border-border">.docs</code> directory from the <code class="text-white bg-surface px-1 py-0.5 rounded border border-border">onurartan/craft</code> repository. Please verify the folder exists on the main branch.
+            <h2 class="text-xl font-semibold text-text-primary mb-2 tracking-tight" x-text="t('docs.notFoundTitle')">Documentation not found</h2>
+            <p class="text-[14px] text-text-secondary leading-relaxed max-w-lg [&_code]:text-text-primary [&_code]:bg-surface [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:border [&_code]:border-border" x-html="t('docs.notFoundDesc')">
+              Unable to load documentation files. Please verify the <code>.docs</code> directory is reachable.
             </p>
           </div>
 
@@ -352,7 +514,7 @@
 
     <!-- Search Modal (Command K) -->
     <div x-show="searchOpen" 
-         class="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] sm:pt-[15vh] px-4 pb-4"
+         class="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] sm:pt-[14vh] px-4 pb-4"
          @keydown.escape.window="searchOpen = false"
          style="display: none;">
       
@@ -360,7 +522,7 @@
       <div x-show="searchOpen" 
            x-transition.opacity.duration.300ms
            @click="searchOpen = false"
-           class="fixed inset-0 bg-black/60 backdrop-blur-sm"></div>
+           class="fixed inset-0 bg-black/50 backdrop-blur-sm"></div>
 
       <!-- Modal Panel -->
       <div x-show="searchOpen" 
@@ -370,68 +532,72 @@
            x-transition:leave="transition ease-in duration-150"
            x-transition:leave-start="opacity-100 scale-100"
            x-transition:leave-end="opacity-0 scale-95"
-           class="relative w-full max-w-2xl bg-[#0A0A0A] border border-white/10 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+           class="relative w-full max-w-2xl bg-surface border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col"
            @click.stop>
         
         <!-- Search Input -->
-        <div class="flex items-center px-4 py-4 border-b border-white/10 bg-[#050505]">
-          <svg class="w-5 h-5 text-gray-500 mr-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+        <div class="flex items-center px-4 py-3.5 border-b border-border bg-background gap-2">
+          <svg class="w-5 h-5 text-text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
           <input x-ref="searchInput" 
                  x-model="searchQuery" 
                  type="text" 
-                 class="w-full bg-transparent border-none text-white text-lg placeholder-gray-500 focus:outline-none focus:ring-0" 
-                 placeholder="Search documentation..."
-                 @keydown.down.prevent="searchIndex = (searchIndex + 1) % searchResults.length"
-                 @keydown.up.prevent="searchIndex = searchIndex - 1 < 0 ? searchResults.length - 1 : searchIndex - 1"
+                 class="w-full bg-transparent border-none text-text-primary text-base sm:text-lg placeholder-zinc-500 focus:outline-none focus:ring-0" 
+                 :placeholder="t('docs.search.placeholder')"
+                 @keydown.down.prevent="if(searchResults.length > 0) searchIndex = (searchIndex + 1) % searchResults.length"
+                 @keydown.up.prevent="if(searchResults.length > 0) searchIndex = searchIndex - 1 < 0 ? searchResults.length - 1 : searchIndex - 1"
                  @keydown.enter.prevent="if(searchResults.length > 0) { selectSearchResult(searchResults[searchIndex]) }">
                  
-          <!-- Ask AI Button -->
-          <button @click="performAISearch()" 
-                  x-show="searchQuery.length > 0 && !aiLoading"
-                  class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 mr-3 text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg hover:bg-emerald-500/20 transition-colors">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-            Ask AI
+          <!-- Toggleable Ask AI Button -->
+          <button @click="toggleAIMode()" 
+                  type="button"
+                  class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors"
+                  :class="aiMode
+                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-500/30 hover:bg-emerald-500/20'
+                    : 'text-text-secondary bg-surface border-border hover:text-text-primary hover:bg-elevated'">
+            <svg x-show="aiLoading" x-cloak class="animate-spin w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            <span x-show="!aiLoading && aiReady && aiMode" x-cloak class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <svg x-show="!aiLoading && !(aiReady && aiMode)" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            <span x-text="aiLoading ? (Math.round(aiProgress) + '%') : (aiMode ? (aiReady ? t('docs.search.aiReady') : t('docs.search.aiActive')) : t('docs.search.askAI'))"></span>
           </button>
           
-          <button @click="searchOpen = false" class="shrink-0 px-2 py-1 text-xs font-mono text-gray-500 bg-white/5 border border-white/10 rounded hover:bg-white/10 hover:text-white transition-colors">ESC</button>
+          <button @click="searchOpen = false" type="button" class="shrink-0 px-2 py-1 text-xs font-mono text-text-muted bg-surface border border-border rounded hover:text-text-primary transition-colors">ESC</button>
         </div>
 
-        <!-- AI Progress -->
-        <div x-show="aiLoading" class="px-4 py-3 border-b border-white/5 bg-[#0A0A0A] flex flex-col gap-2">
-          <div class="flex justify-between items-center text-[11px] font-medium tracking-wide text-emerald-400 uppercase">
-            <span class="flex items-center gap-2">
-              <svg class="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-              <span x-text="aiStatus">Loading AI Engine...</span>
+        <!-- Live AI Loading & Progressive Indexing Bar -->
+        <div x-show="aiLoading" x-cloak class="px-4 py-2.5 border-b border-border bg-surface flex flex-col gap-1.5">
+          <div class="flex justify-between items-center text-[11px] font-medium tracking-wide text-emerald-600 dark:text-emerald-400">
+            <span class="flex items-center gap-2 truncate">
+              <svg class="animate-spin w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+              <span class="truncate" x-text="aiStatus"></span>
             </span>
-            <span x-text="Math.round(aiProgress) + '%'">0%</span>
+            <span class="font-mono shrink-0 ml-2" x-text="Math.round(aiProgress) + '%'">0%</span>
           </div>
-          <div class="w-full bg-white/5 rounded-full h-1 overflow-hidden">
-            <div class="bg-emerald-500 h-1 transition-all duration-300" :style="`width: ${aiProgress}%`"></div>
+          <div class="w-full bg-zinc-200 dark:bg-white/10 rounded-full h-1 overflow-hidden">
+            <div class="bg-emerald-500 h-1 transition-all duration-200" :style="`width: ${Math.max(4, Math.min(100, aiProgress))}%`"></div>
           </div>
         </div>
 
-        <!-- AI Disclaimer -->
-        <template x-if="aiReady && searchResults.length > 0 && searchResults[0].title.includes('AI Match')">
-          <div class="px-4 py-2 bg-emerald-500/5 border-b border-emerald-500/10 flex items-center gap-2">
-            <svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            <p class="text-[11px] text-emerald-500/80 leading-relaxed">
-              <strong>Local Semantic Search:</strong> This is not a generative AI chat. It uses an in-browser embedding model to understand your query's meaning and finds the most relevant documentation completely offline.
-            </p>
-          </div>
-        </template>
+        <!-- AI Error Banner (non-blocking fallback notice) -->
+        <div x-show="aiError && aiMode" x-cloak class="px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300" x-text="aiError"></div>
+
+        <!-- AI Mode Info Banner -->
+        <div x-show="aiMode && !aiError" x-cloak class="px-4 py-2 bg-emerald-500/5 border-b border-emerald-500/10 flex items-center gap-2">
+          <svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+          <p class="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed" x-html="t('docs.search.aiBanner')"></p>
+        </div>
 
         <!-- Search Results -->
-        <div class="max-h-[60vh] overflow-y-auto custom-scrollbar p-2">
+        <div class="max-h-[58vh] overflow-y-auto custom-scrollbar p-2">
           
-          <template x-if="searchQuery === ''">
-            <div class="px-4 py-8 text-center text-gray-500 text-[13px]">
+          <template x-if="searchQuery.trim() === ''">
+            <div class="px-4 py-8 text-center text-text-muted text-[13px]" x-text="t('docs.search.emptyPrompt')">
               Start typing to search across all documents.
             </div>
           </template>
 
-          <template x-if="searchQuery !== '' && searchResults.length === 0">
-            <div class="px-4 py-8 text-center text-gray-500 text-[13px]">
-              No results found for "<span x-text="searchQuery" class="text-gray-300"></span>"
+          <template x-if="searchQuery.trim() !== '' && searchResults.length === 0">
+            <div class="px-4 py-8 text-center text-text-muted text-[13px]">
+              <span x-text="t('docs.search.noResults')"></span> "<span x-text="searchQuery" class="text-text-primary"></span>"
             </div>
           </template>
 
@@ -442,11 +608,11 @@
                   <button @click="selectSearchResult(result)" 
                           @mouseover="searchIndex = index"
                           class="w-full text-left px-4 py-3 rounded-lg flex items-start gap-3 transition-colors"
-                          :class="searchIndex === index ? 'bg-blue-500/10 border border-blue-500/20' : 'hover:bg-white/5 border border-transparent'">
-                    <svg class="w-5 h-5 shrink-0 mt-0.5 opacity-50" :class="searchIndex === index ? 'text-blue-400' : 'text-gray-400'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                    <div>
-                      <div class="text-[14px] font-medium" :class="searchIndex === index ? 'text-blue-400' : 'text-white'" x-text="result.title"></div>
-                      <div class="text-[12px] opacity-60 mt-0.5 line-clamp-2" :class="searchIndex === index ? 'text-blue-200' : 'text-gray-400'" x-text="result.snippet"></div>
+                          :class="searchIndex === index ? 'bg-zinc-200/70 dark:bg-white/[0.08] border border-zinc-300 dark:border-white/15' : 'hover:bg-zinc-100 dark:hover:bg-white/[0.04] border border-transparent'">
+                    <svg class="w-5 h-5 shrink-0 mt-0.5 opacity-60 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    <div class="min-w-0 flex-1">
+                      <div class="text-[14px] font-medium text-text-primary truncate" x-text="result.title"></div>
+                      <div class="text-[12px] text-text-secondary mt-1 line-clamp-2 leading-relaxed" x-html="result.snippet"></div>
                     </div>
                   </button>
                 </li>
@@ -455,27 +621,49 @@
           </template>
         </div>
 
+        <!-- Modal Footer Hint -->
+        <div class="px-4 py-2 border-t border-border bg-background flex items-center justify-between text-[11px] text-text-muted">
+          <span x-text="t('docs.search.enterHint')"></span>
+          <span class="font-mono" x-text="langShort()"></span>
+        </div>
+
       </div>
     </div>
 
   </div>
 
   <script>
-    // --- CONFIGURATION ---
-    // For testing purposes, set this variable to true to read from the local (.docs) folder.
-    // Note: Due to browser security policies (CORS), fetch requests cannot be made over the file:/// protocol.
-    // To run this page locally, you must serve it using a local server (e.g., python docs/server.py).
-    const USE_LOCAL_DOCS = false;
+    // Auto-use local ../.docs when previewing on localhost; use GitHub raw in production.
+    const USE_LOCAL_DOCS = ['localhost', '127.0.0.1', '::1', ''].includes(window.location.hostname);
     const LOCAL_DOCS_PATH = '../.docs';
-    
-    /* GITHUB API REFERENCE (Production)
-     * Directory List: https://api.github.com/repos/onurartan/craft/contents/.docs
-     * Raw Content: https://raw.githubusercontent.com/onurartan/craft/main/.docs/...
-     */
+    const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/onurartan/craft/main/.docs';
+
+    const DOC_FILES = [
+      'getting-started.md',
+      'changelog.md',
+      'architecture.md',
+      'cli-reference.md',
+      'configuration/index.md',
+      'configuration/commands.md',
+      'core-features/toolchain.md',
+      'core-features/hot-reload.md',
+      'core-features/asset-minification.md',
+      'core-features/package-management.md',
+      'core-features/scaffolding.md',
+      'core-features/task-runner.md',
+      'advanced/error-parser.md',
+      'advanced/inline-scripting.md',
+      'advanced/ui-system-design.md'
+    ];
 
     function docsApp() {
       return {
         mobileMenuOpen: false,
+        themeMode: localStorage.getItem('craft-theme') || 'system',
+        themeMenuOpen: false,
+        lang: window.CRAFT_I18N.getLang(),
+        langMenuOpen: false,
+        languages: window.CRAFT_I18N.LANGUAGES,
         docs: [],
         groups: [],
         isLoading: true,
@@ -484,102 +672,183 @@
         activeDoc: null,
         activeDocIsDeprecated: false,
         renderedContent: '',
-        
+
+        // Search state
         searchOpen: false,
         searchQuery: '',
         searchIndex: 0,
         searchResults: [],
         docsContentCache: {},
-        
-        // AI State
+        sectionsByLang: {},
+        preloadPromise: null,
+        searchDebounce: null,
+
+        // Ask AI state
+        aiMode: false,
         aiReady: false,
         aiLoading: false,
         aiProgress: 0,
-        aiStatus: 'Loading AI Engine...',
-        aiExtractor: null,
-        docsEmbeddings: [],
+        aiStatus: '',
+        aiError: '',
+        aiIndexingPromise: null,
+
+        t(key) {
+          return window.CRAFT_I18N.t(this.lang, key);
+        },
+
+        langShort() {
+          const found = this.languages.find((l) => l.code === this.lang);
+          return found ? found.short : 'EN';
+        },
+
+        docLabel(docName) {
+          const key = docName === 'configuration/index.md' ? 'configuration' : docName;
+          const translated = window.CRAFT_I18N.t(this.lang, 'docs.items.' + key);
+          return translated !== 'docs.items.' + key ? translated : this.formatName(docName);
+        },
+
+        setTheme(next) {
+          this.themeMode = next;
+          localStorage.setItem('craft-theme', next);
+          this.applyTheme();
+          this.themeMenuOpen = false;
+        },
+
+        applyTheme() {
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = this.themeMode === 'dark' || (this.themeMode === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+        },
+
+        async setLang(code) {
+          const next = window.CRAFT_I18N.setLang(code);
+          this.langMenuOpen = false;
+          if (next === this.lang) return;
+
+          this.lang = next;
+          document.title = this.t('docs.title');
+          this.docsContentCache = {};
+          this.preloadPromise = null;
+          this.aiIndexingPromise = null;
+          this.aiReady = Boolean(
+            window.CRAFT_AI.engine.modelReady &&
+            this.sectionsByLang[next] &&
+            window.CRAFT_AI.engine.vectorsByLang.get(next)?.size >= this.sectionsByLang[next].length
+          );
+
+          if (this.activeDoc) {
+            await this.loadDoc(this.activeDoc, false, '', true);
+          }
+          this.preloadAllDocs();
+        },
+
+        buildFetchUrls(fileName, lang) {
+          const prefix = lang && lang !== 'en' ? `${lang}/` : '';
+          const primaryBase = USE_LOCAL_DOCS ? LOCAL_DOCS_PATH : GITHUB_RAW_BASE;
+          const secondaryBase = USE_LOCAL_DOCS ? GITHUB_RAW_BASE : LOCAL_DOCS_PATH;
+          const urls = [`${primaryBase}/${prefix}${fileName}`];
+          if (prefix) urls.push(`${primaryBase}/${fileName}`);
+          urls.push(`${secondaryBase}/${prefix}${fileName}`);
+          if (prefix) urls.push(`${secondaryBase}/${fileName}`);
+          return urls;
+        },
+
+        async fetchDocMarkdown(fileName, lang = this.lang) {
+          const urls = this.buildFetchUrls(fileName, lang);
+          let lastStatus = 0;
+          for (const url of urls) {
+            try {
+              const res = await fetch(url);
+              if (res.ok) return await res.text();
+              lastStatus = res.status;
+            } catch (_) {}
+          }
+          throw new Error(`HTTP ${lastStatus || 'network'} loading ${fileName}`);
+        },
 
         async initApp() {
+          this.applyTheme();
+          document.documentElement.lang = this.lang;
+          document.title = this.t('docs.title');
+
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+            if (this.themeMode === 'system') this.applyTheme();
+          });
+
           // Keyboard shortcut listener (Cmd/Ctrl + K)
           window.addEventListener('keydown', (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
               e.preventDefault();
               this.openSearch();
             }
           });
 
-          // Watch search query to trigger search
+          // Watch search query (routes cleanly to AI mode or keyword mode without overwriting AI!)
           this.$watch('searchQuery', () => {
-            this.performSearch();
+            clearTimeout(this.searchDebounce);
+            if (!this.searchQuery.trim()) {
+              this.searchResults = [];
+              return;
+            }
+            if (this.aiMode) {
+              // Instant hybrid preview right away, then neural query embedding after short debounce
+              this.renderInstantHybrid();
+              this.searchDebounce = setTimeout(() => {
+                this.runAISearch();
+              }, 140);
+            } else {
+              this.performSearch();
+            }
           });
 
           try {
-            const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/onurartan/craft/main/.docs';
-            const docsBase = USE_LOCAL_DOCS ? LOCAL_DOCS_PATH : GITHUB_RAW_BASE;
-            
-            let files = [
-                { name: 'getting-started.md', download_url: `${docsBase}/getting-started.md` },
-                { name: 'architecture.md', download_url: `${docsBase}/architecture.md` },
-                { name: 'cli-reference.md', download_url: `${docsBase}/cli-reference.md` },
-                { name: 'configuration/index.md', download_url: `${docsBase}/configuration/index.md` },
-                { name: 'configuration/commands.md', download_url: `${docsBase}/configuration/commands.md` },
-                { name: 'core-features/toolchain.md', download_url: `${docsBase}/core-features/toolchain.md` },
-                { name: 'core-features/hot-reload.md', download_url: `${docsBase}/core-features/hot-reload.md` },
-                { name: 'core-features/asset-minification.md', download_url: `${docsBase}/core-features/asset-minification.md` },
-                { name: 'core-features/package-management.md', download_url: `${docsBase}/core-features/package-management.md` },
-                { name: 'core-features/scaffolding.md', download_url: `${docsBase}/core-features/scaffolding.md` },
-                { name: 'core-features/task-runner.md', download_url: `${docsBase}/core-features/task-runner.md` },
-                { name: 'advanced/error-parser.md', download_url: `${docsBase}/advanced/error-parser.md` },
-                { name: 'advanced/inline-scripting.md', download_url: `${docsBase}/advanced/inline-scripting.md` },
-                { name: 'advanced/ui-system-design.md', download_url: `${docsBase}/advanced/ui-system-design.md` }
-            ];
-            
-            this.docs = files;
+            this.docs = DOC_FILES.map((name) => ({ name }));
 
             this.groups = [
               {
-                title: 'Overview',
+                key: 'overview',
                 items: [
-                  { type: 'file', docName: 'getting-started.md', title: 'Getting Started' },
-                  { type: 'file', docName: 'architecture.md', title: 'Architecture' },
-                  { type: 'file', docName: 'cli-reference.md', title: 'CLI Reference' },
-                  { 
-                    type: 'folder', 
-                    title: 'Configuration', 
+                  { type: 'file', docName: 'getting-started.md' },
+                  { type: 'file', docName: 'changelog.md' },
+                  { type: 'file', docName: 'architecture.md' },
+                  { type: 'file', docName: 'cli-reference.md' },
+                  {
+                    type: 'folder',
+                    key: 'configuration',
                     expanded: false,
                     indexDocName: 'configuration/index.md',
                     children: [
-                      { type: 'file', docName: 'configuration/commands.md', title: 'Commands & Tasks' }
+                      { type: 'file', docName: 'configuration/commands.md' }
                     ]
                   }
                 ]
               },
               {
-                title: 'Features',
+                key: 'features',
                 items: [
-                  { 
-                    type: 'folder', 
-                    title: 'Core Features', 
+                  {
+                    type: 'folder',
+                    key: 'core-features',
                     expanded: false,
                     indexDocName: null,
                     children: [
-                      { type: 'file', docName: 'core-features/toolchain.md', title: 'Toolchain Isolation' },
-                      { type: 'file', docName: 'core-features/hot-reload.md', title: 'Hot Reload' },
-                      { type: 'file', docName: 'core-features/asset-minification.md', title: 'Asset Minifier' },
-                      { type: 'file', docName: 'core-features/package-management.md', title: 'Package Management' },
-                      { type: 'file', docName: 'core-features/scaffolding.md', title: 'Scaffolding' },
-                      { type: 'file', docName: 'core-features/task-runner.md', title: 'Task Runner' }
+                      { type: 'file', docName: 'core-features/toolchain.md' },
+                      { type: 'file', docName: 'core-features/hot-reload.md' },
+                      { type: 'file', docName: 'core-features/asset-minification.md' },
+                      { type: 'file', docName: 'core-features/package-management.md' },
+                      { type: 'file', docName: 'core-features/scaffolding.md' },
+                      { type: 'file', docName: 'core-features/task-runner.md' }
                     ]
                   },
-                  { 
-                    type: 'folder', 
-                    title: 'Advanced', 
+                  {
+                    type: 'folder',
+                    key: 'advanced',
                     expanded: false,
                     indexDocName: null,
                     children: [
-                      { type: 'file', docName: 'advanced/error-parser.md', title: 'Error Parser' },
-                      { type: 'file', docName: 'advanced/inline-scripting.md', title: 'Inline Scripting' },
-                      { type: 'file', docName: 'advanced/ui-system-design.md', title: 'UI System Design' }
+                      { type: 'file', docName: 'advanced/error-parser.md' },
+                      { type: 'file', docName: 'advanced/inline-scripting.md' },
+                      { type: 'file', docName: 'advanced/ui-system-design.md' }
                     ]
                   }
                 ]
@@ -587,35 +856,34 @@
             ];
 
             // Resolve doc objects
-            this.groups.forEach(g => {
-              g.items.forEach(item => {
+            this.groups.forEach((g) => {
+              g.items.forEach((item) => {
                 if (item.type === 'file') {
-                  item.docObj = this.docs.find(d => d.name === item.docName);
+                  item.docObj = this.docs.find((d) => d.name === item.docName);
                 } else if (item.type === 'folder') {
-                  item.indexDocObj = this.docs.find(d => d.name === item.indexDocName);
-                  item.children.forEach(child => {
-                    child.docObj = this.docs.find(d => d.name === child.docName);
+                  item.indexDocObj = this.docs.find((d) => d.name === item.indexDocName);
+                  item.children.forEach((child) => {
+                    child.docObj = this.docs.find((d) => d.name === child.docName);
                   });
                 }
               });
             });
 
-            // Set up hash change listener for browser back/forward buttons
             window.addEventListener('hashchange', () => {
               const hash = window.location.hash.replace('#', '');
               if (hash) {
-                // Determine if hash contains folder structure
-                const targetDoc = this.docs.find(d => d.name === `${hash}.md` || d.name === `${hash}/index.md` || d.name === hash);
+                const targetDoc = this.docs.find((d) => d.name === `${hash}.md` || d.name === `${hash}/index.md` || d.name === hash);
                 if (targetDoc && (!this.activeDoc || this.activeDoc.name !== targetDoc.name)) {
                   this.loadDoc(targetDoc, false);
                 }
               }
             });
 
-            // Initial load based on hash
             const initialHash = window.location.hash.replace('#', '');
-            let docToLoad = this.docs.find(d => d.name === `${initialHash}.md`);
-            
+            let docToLoad = initialHash
+              ? this.docs.find((d) => d.name === `${initialHash}.md` || d.name === `${initialHash}/index.md` || d.name === initialHash)
+              : null;
+
             if (!docToLoad && this.docs.length > 0) {
               docToLoad = this.docs[0];
             }
@@ -626,9 +894,8 @@
               this.error = true;
             }
 
-            // Preload all docs in background for search
-            setTimeout(() => this.preloadAllDocs(), 1000);
-
+            // Preload all docs in parallel shortly after initial render
+            setTimeout(() => this.preloadAllDocs(), 350);
           } catch (e) {
             console.error(e);
             this.error = true;
@@ -637,14 +904,14 @@
           }
         },
 
-        async loadDoc(file, pushState = true, highlightQuery = '') {
-          if (this.activeDoc && this.activeDoc.name === file.name && this.renderedContent !== '' && !highlightQuery) return;
-          
+        async loadDoc(file, pushState = true, highlightQuery = '', forceReload = false) {
+          if (!forceReload && this.activeDoc && this.activeDoc.name === file.name && this.renderedContent !== '' && !highlightQuery) return;
+
           this.activeDoc = file;
           this.isFetchingDoc = true;
-          this.renderedContent = ''; // Clear to trigger animation correctly
-          this.mobileMenuOpen = false; // Close mobile menu when navigating
-          
+          this.renderedContent = '';
+          this.mobileMenuOpen = false;
+
           if (pushState) {
             let hashName = file.name;
             if (hashName.endsWith('/index.md')) {
@@ -654,17 +921,15 @@
             }
             window.history.pushState(null, null, `#${hashName}`);
           }
-          
+
           const container = document.getElementById('scroll-container');
           if (container) container.scrollTo({ top: 0 });
 
           try {
-            const res = await fetch(file.download_url);
-            if (!res.ok) throw new Error('Fetch failed');
-            let rawMd = await res.text();
-            
+            let rawMd = await this.fetchDocMarkdown(file.name, this.lang);
+
             rawMd = this.processGitHubAlerts(rawMd);
-            
+
             // Parse YAML Frontmatter
             this.activeDocIsDeprecated = false;
             const fmRegex = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;
@@ -676,24 +941,19 @@
               }
               rawMd = rawMd.replace(fmRegex, '').trim();
             }
-            
-            // Render via Marked
+
             this.renderedContent = marked.parse(rawMd);
-            
-            // Highlight Syntax safely
+
             this.$nextTick(() => {
               if (window.Prism) {
-                // Ensure Prism picks up dynamically added code blocks
                 const codeBlocks = document.querySelectorAll('#markdown-content pre code');
                 codeBlocks.forEach((block) => {
-                  // marked.js puts language class on <code>, prism needs it on both or just <code> is fine, but we also put it on <pre> for css pseudo-elements
                   const langClass = block.className.match(/language-(\w+)/);
                   if (langClass) {
                     block.parentElement.classList.add(langClass[0]);
                     block.parentElement.setAttribute('data-language', langClass[1]);
                   }
-                  
-                  // Inject Copy Button
+
                   if (!block.parentElement.querySelector('.copy-btn')) {
                     const btn = document.createElement('button');
                     btn.className = 'copy-btn absolute top-2 right-2 p-1.5 rounded-md bg-white/5 border border-white/10 text-gray-400 hover:text-white hover:bg-white/10 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 z-10 cursor-pointer';
@@ -716,7 +976,7 @@
                 });
                 Prism.highlightAllUnder(document.getElementById('markdown-content'));
               }
-              
+
               // Render Mermaid Diagrams
               this.$nextTick(async () => {
                 if (window.mermaid) {
@@ -724,65 +984,63 @@
                   if (mermaidBlocks.length > 0) {
                     mermaidBlocks.forEach((block) => {
                       const container = document.createElement('div');
-                      container.className = 'mermaid flex justify-center my-8 p-4 bg-black/40 rounded-lg border border-border overflow-x-auto';
+                      container.className = 'mermaid flex justify-center my-8 p-4 bg-surface rounded-lg border border-border overflow-x-auto';
                       container.textContent = block.textContent;
                       block.parentElement.replaceWith(container);
                     });
                     try {
                       await mermaid.run({ querySelector: '.mermaid' });
                     } catch (err) {
-                      console.error("Mermaid parsing error:", err);
+                      console.error('Mermaid parsing error:', err);
                     }
                   }
                 }
               });
-              
-              // Scroll to highlight query
+
+              // Scroll to matched section/paragraph (Unicode-safe across all 6 languages)
               if (highlightQuery) {
-                // Wait longer to ensure Prism.js and Marked.js have completely finished DOM manipulations
                 setTimeout(() => {
                   const elements = document.querySelectorAll('#markdown-content p, #markdown-content h1, #markdown-content h2, #markdown-content h3, #markdown-content li, #markdown-content td');
+                  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff]/gi, '');
+                  const normalizedQuery = norm(highlightQuery);
                   let targetEl = null;
-                  
-                  // Bulletproof matching: Ignore ALL whitespace, punctuation, and HTML tags
-                  const normalizedQuery = highlightQuery.replace(/[^a-z0-9]/gi, '');
-                  
-                  for(let el of elements) {
-                    const normalizedElText = el.textContent.toLowerCase().replace(/[^a-z0-9]/gi, '');
-                    if (normalizedQuery.length > 10 && normalizedElText.includes(normalizedQuery)) {
-                      targetEl = el;
-                      break;
+
+                  if (normalizedQuery.length >= 3) {
+                    const needle = normalizedQuery.slice(0, 28);
+                    for (const el of elements) {
+                      if (norm(el.textContent).includes(needle)) {
+                        targetEl = el;
+                        break;
+                      }
                     }
                   }
-                  
+
                   if (targetEl) {
                     targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    
-                    // Add a temporary, professional glow effect
                     const originalBg = targetEl.style.backgroundColor;
                     const originalBorder = targetEl.style.borderLeft;
                     const originalPadding = targetEl.style.paddingLeft;
                     const originalRadius = targetEl.style.borderRadius;
                     const originalTrans = targetEl.style.transition;
-                    
-                    targetEl.style.transition = 'all 0.4s ease-out';
-                    targetEl.style.backgroundColor = 'rgba(16, 185, 129, 0.1)'; // Emerald tint for AI
-                    targetEl.style.borderLeft = '3px solid rgba(16, 185, 129, 0.8)';
+
+                    targetEl.style.transition = 'all 0.35s ease-out';
+                    targetEl.style.backgroundColor = 'rgba(16, 185, 129, 0.12)';
+                    targetEl.style.borderLeft = '3px solid rgba(16, 185, 129, 0.85)';
                     targetEl.style.paddingLeft = '12px';
                     targetEl.style.borderRadius = '0 6px 6px 0';
-                    
+
                     setTimeout(() => {
-                      targetEl.style.transition = 'all 1s ease-in';
+                      targetEl.style.transition = 'all 0.9s ease-in';
                       targetEl.style.backgroundColor = originalBg;
                       targetEl.style.borderLeft = originalBorder;
                       targetEl.style.paddingLeft = originalPadding;
                       targetEl.style.borderRadius = originalRadius;
                       setTimeout(() => {
                         targetEl.style.transition = originalTrans;
-                      }, 1000);
-                    }, 2500);
+                      }, 900);
+                    }, 2200);
                   }
-                }, 150);
+                }, 140);
               }
             });
           } catch (e) {
@@ -795,7 +1053,7 @@
 
         formatName(filename) {
           if (!filename) return '';
-          let parts = filename.split('/');
+          const parts = filename.split('/');
           let name = parts[parts.length - 1];
           if (name === 'index.md' && parts.length > 1) {
             name = parts[parts.length - 2];
@@ -807,28 +1065,51 @@
 
         openSearch() {
           this.searchOpen = true;
-          this.searchQuery = '';
           this.searchIndex = 0;
-          this.searchResults = [];
-          setTimeout(() => this.$refs.searchInput.focus(), 50);
+          this.preloadAllDocs();
+          setTimeout(() => this.$refs.searchInput && this.$refs.searchInput.focus(), 50);
+          if (this.searchQuery.trim()) {
+            if (this.aiMode) this.runAISearch();
+            else this.performSearch();
+          }
         },
 
-        async preloadAllDocs() {
-          for (const doc of this.docs) {
-            try {
-              const res = await fetch(doc.download_url);
-              if (res.ok) {
-                const text = await res.text();
-                this.docsContentCache[doc.name] = {
-                  title: this.formatName(doc.name),
-                  docObj: doc,
-                  content: text.toLowerCase()
-                };
-              }
-            } catch (e) {
-              // Ignore preloading errors
-            }
+        preloadAllDocs() {
+          const langAtStart = this.lang;
+          if (this.preloadPromise && Object.keys(this.docsContentCache).length === this.docs.length) {
+            return this.preloadPromise;
           }
+
+          this.preloadPromise = (async () => {
+            const perDocSections = await Promise.all(
+              this.docs.map(async (doc) => {
+                try {
+                  const text = await this.fetchDocMarkdown(doc.name, langAtStart);
+                  if (langAtStart !== this.lang) return [];
+                  const title = this.docLabel(doc.name);
+                  this.docsContentCache[doc.name] = {
+                    title,
+                    docObj: doc,
+                    raw: text,
+                    content: text.toLowerCase()
+                  };
+                  return window.CRAFT_AI.buildSections(doc, title, text);
+                } catch (_) {
+                  return [];
+                }
+              })
+            );
+            if (langAtStart === this.lang) {
+              this.sectionsByLang[langAtStart] = perDocSections.flat();
+              // Re-run active search once docs arrive if user started typing immediately
+              if (this.searchOpen && this.searchQuery.trim()) {
+                if (this.aiMode) this.renderInstantHybrid();
+                else this.performSearch();
+              }
+            }
+          })();
+
+          return this.preloadPromise;
         },
 
         performSearch() {
@@ -839,30 +1120,31 @@
             return;
           }
 
+          const esc = window.CRAFT_AI.escapeHtml;
+          const escapedRegex = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regex = new RegExp(`(${escapedRegex})`, 'gi');
           const results = [];
+
           for (const name in this.docsContentCache) {
             const item = this.docsContentCache[name];
-            // Clean markdown characters for snippet display
-            const cleanContent = item.content.replace(/[#*`>\-]/g, ' ').replace(/\s+/g, ' ');
-            const matchIndex = cleanContent.indexOf(q);
-            
-            // Match in title or content
+            const cleanContent = item.raw.replace(/[#*`>\-]/g, ' ').replace(/\s+/g, ' ');
+            const matchIndex = cleanContent.toLowerCase().indexOf(q);
+
             if (item.title.toLowerCase().includes(q) || matchIndex !== -1) {
-              let snippet = "Matches document title";
+              let snippet = esc(this.t('docs.search.titleMatch'));
               if (matchIndex !== -1) {
-                const start = Math.max(0, matchIndex - 40);
-                const end = Math.min(cleanContent.length, matchIndex + q.length + 50);
-                let textSnippet = cleanContent.substring(start, end).trim();
-                
-                // Highlight the searched term safely
-                const regex = new RegExp(`(${q})`, 'gi');
-                textSnippet = textSnippet.replace(regex, '<mark class="bg-yellow-500/20 text-yellow-200 px-0.5 rounded-sm bg-transparent">$1</mark>');
-                
-                snippet = `<span class="opacity-30">...</span> ${textSnippet} <span class="opacity-30">...</span>`;
+                const start = Math.max(0, matchIndex - 45);
+                const end = Math.min(cleanContent.length, matchIndex + q.length + 75);
+                const rawSnippet = cleanContent.substring(start, end).trim();
+                const safeSnippet = esc(rawSnippet).replace(
+                  regex,
+                  '<mark class="bg-amber-500/20 text-amber-800 dark:text-amber-200 px-0.5 rounded-sm">$1</mark>'
+                );
+                snippet = `<span class="opacity-40">...</span> ${safeSnippet} <span class="opacity-40">...</span>`;
               }
               results.push({
                 title: item.title,
-                snippet: snippet,
+                snippet,
                 docObj: item.docObj,
                 query: q
               });
@@ -876,129 +1158,184 @@
           this.searchOpen = false;
         },
 
-        async performAISearch() {
-          if (!this.searchQuery) return;
-          
-          if (!this.aiReady) {
-            this.aiLoading = true;
+        docMap() {
+          const map = new Map();
+          for (const d of this.docs) map.set(d.name, d);
+          return map;
+        },
+
+        aiBadges() {
+          return {
+            ai: this.t('docs.search.aiBadge'),
+            instant: this.t('docs.search.instantBadge')
+          };
+        },
+
+        renderInstantHybrid(qVec = null, vecMap = null) {
+          const q = this.searchQuery.trim();
+          if (!q) return;
+          const sections = this.sectionsByLang[this.lang] || [];
+          if (sections.length === 0) return;
+
+          const engine = window.CRAFT_AI.engine;
+          const activeVectors = vecMap || engine.vectorsByLang.get(this.lang) || null;
+          const ranked = engine.rankHybrid(sections, q, qVec, activeVectors, this.docMap(), this.aiBadges());
+          this.searchResults = ranked;
+          if (this.searchIndex >= ranked.length) this.searchIndex = 0;
+        },
+
+        async toggleAIMode() {
+          if (this.aiMode && !this.aiLoading) {
+            this.aiMode = false;
+            this.aiError = '';
+            this.performSearch();
+            return;
+          }
+          this.aiMode = true;
+          this.aiError = '';
+          this.renderInstantHybrid();
+          await this.runAISearch();
+        },
+
+        async ensureAIIndexed(priorityQuery) {
+          const langAtStart = this.lang;
+          const engine = window.CRAFT_AI.engine;
+
+          await this.preloadAllDocs();
+          const sections = this.sectionsByLang[langAtStart] || [];
+          if (sections.length === 0) return null;
+
+          // Check cached vectors in IndexedDB first (< 5ms)
+          const existing = await engine.loadCachedVectors(langAtStart, sections);
+          const alreadyIndexed = sections.reduce((n, s) => n + (existing.has(s.id) ? 1 : 0), 0);
+          const vectorsComplete = alreadyIndexed >= sections.length;
+
+          if (engine.modelReady && vectorsComplete) {
+            this.aiReady = true;
+            return existing;
+          }
+
+          if (this.aiIndexingPromise) return this.aiIndexingPromise;
+
+          this.aiLoading = true;
+          this.aiError = '';
+          const indexPct = Math.round((alreadyIndexed / Math.max(1, sections.length)) * 45);
+          this.aiProgress = engine.modelReady ? 55 + indexPct : (vectorsComplete ? 35 : 5);
+          this.aiStatus = engine.modelReady
+            ? `${this.t('docs.search.aiIndexing')} (${alreadyIndexed}/${sections.length})`
+            : (vectorsComplete ? this.t('docs.search.aiLoadingCache') : this.t('docs.search.aiDownloading'));
+
+          this.aiIndexingPromise = (async () => {
             try {
-              // Dynamically load transformers.js only when clicked
-              const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
-              env.allowLocalModels = false;
-              
-              this.aiExtractor = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
-                progress_callback: (x) => {
-                  if (x.status === 'downloading') {
-                    this.aiStatus = `Downloading model (${x.file})...`;
-                    this.aiProgress = x.progress || 0;
-                  } else if (x.status === 'init') {
-                    this.aiStatus = 'Initializing engine...';
-                    this.aiProgress = 100;
+              // Step 1: Load/init quantized model in Web Worker
+              if (!engine.modelReady) {
+                await engine.initModel((info) => {
+                  if (info.status === 'progress' || info.status === 'downloading') {
+                    const pct = typeof info.progress === 'number' ? info.progress : 0;
+                    const weight = vectorsComplete ? 0.92 : 0.52;
+                    this.aiProgress = Math.max(this.aiProgress, Math.min(vectorsComplete ? 92 : 52, pct * weight));
+                    this.aiStatus = vectorsComplete ? this.t('docs.search.aiLoadingCache') : this.t('docs.search.aiDownloading');
+                  } else if (info.status === 'init' || info.status === 'ready') {
+                    this.aiProgress = Math.max(this.aiProgress, vectorsComplete ? 95 : 55);
+                    this.aiStatus = this.t('docs.search.aiInitializing');
                   }
-                }
-              });
-              
-              // Check localStorage for cached embeddings
-              const cachedEmbeddings = localStorage.getItem('craft_ai_embeddings');
-              if (cachedEmbeddings) {
-                this.aiStatus = 'Loading cached index...';
-                const parsed = JSON.parse(cachedEmbeddings);
-                this.docsEmbeddings = parsed.map(item => ({
-                  ...item,
-                  vector: new Float32Array(item.vector)
-                }));
-              } else {
-                // Prepare embeddings for all docs
-                this.aiStatus = 'Indexing documentation...';
-                this.aiProgress = 100;
-                this.docsEmbeddings = [];
-                for (const name in this.docsContentCache) {
-                  const item = this.docsContentCache[name];
-                  // Segment by double newline (paragraphs)
-                  const paragraphs = item.content.split(/\n\s*\n/).filter(p => p.length > 50);
-                  for (const p of paragraphs) {
-                    // extract features
-                    const output = await this.aiExtractor(p, { pooling: 'mean', normalize: true });
-                    this.docsEmbeddings.push({
-                      docObj: item.docObj,
-                      title: item.title,
-                      text: p,
-                      vector: Array.from(output.data) // Convert to standard array for JSON
-                    });
-                  }
-                }
-                
-                // Save to localStorage
-                try {
-                  localStorage.setItem('craft_ai_embeddings', JSON.stringify(this.docsEmbeddings));
-                } catch(e) { console.warn('localStorage full'); }
-                
-                // Restore Float32Array for math
-                this.docsEmbeddings.forEach(item => {
-                  item.vector = new Float32Array(item.vector);
                 });
               }
-              
-              this.aiReady = true;
-            } catch (e) {
-              console.error(e);
-              this.aiStatus = 'Error loading AI!';
-              setTimeout(() => this.aiLoading = false, 2000);
-              return;
+
+              // Fast path: index is already 100% cached in IndexedDB — skip indexing completely!
+              if (vectorsComplete) {
+                if (langAtStart === this.lang) {
+                  this.aiProgress = 100;
+                  this.aiReady = true;
+                }
+                return existing;
+              }
+
+              // Embed the user's current query FIRST so every incoming batch can stream live results!
+              let liveQueryVec = null;
+              const liveQ = this.searchQuery.trim() || priorityQuery;
+              if (liveQ) {
+                liveQueryVec = await engine.embedQuery(liveQ);
+              }
+
+              // Step 2: Resume/continue progressive batch indexing from where it left off
+              const vecMap = await engine.indexProgressively(
+                langAtStart,
+                sections,
+                liveQ,
+                this.activeDoc ? this.activeDoc.name : '',
+                {
+                  onBatch: async (done, total, currentVecMap) => {
+                    if (langAtStart !== this.lang) return;
+                    this.aiProgress = 55 + Math.round((done / Math.max(1, total)) * 45);
+                    this.aiStatus = `${this.t('docs.search.aiIndexing')} (${done}/${total})`;
+
+                    // Stream updated AI results live while still indexing!
+                    const latestQ = this.searchQuery.trim();
+                    if (this.aiMode && latestQ) {
+                      if (!liveQueryVec || latestQ.toLowerCase() !== (liveQ || '').toLowerCase()) {
+                        try {
+                          liveQueryVec = await engine.embedQuery(latestQ);
+                        } catch (_) {}
+                      }
+                      this.renderInstantHybrid(liveQueryVec, currentVecMap);
+                    }
+                  }
+                }
+              );
+
+              if (langAtStart === this.lang) {
+                this.aiProgress = 100;
+                this.aiReady = true;
+              }
+              return vecMap;
+            } catch (err) {
+              console.error('Craft AI search error:', err);
+              this.aiError = this.t('docs.search.aiError');
+              return null;
             } finally {
               this.aiLoading = false;
+              this.aiIndexingPromise = null;
             }
+          })();
+
+          return this.aiIndexingPromise;
+        },
+
+        async runAISearch() {
+          const query = this.searchQuery.trim();
+          // Always show instant BM25/hybrid results immediately (< 3ms)
+          if (query) {
+            this.renderInstantHybrid();
           }
-          
-          if (!this.aiReady) return;
-          
-          // Compute query embedding
-          const qOutput = await this.aiExtractor(this.searchQuery.toLowerCase().trim(), { pooling: 'mean', normalize: true });
-          const qVector = qOutput.data;
-          
-          // Cosine similarity
-          const dotProduct = (a, b) => a.reduce((sum, val, i) => sum + val * b[i], 0);
-          
-          for (const item of this.docsEmbeddings) {
-            item.score = dotProduct(qVector, item.vector);
+
+          const vecMap = await this.ensureAIIndexed(query);
+          if (!vecMap || !this.aiMode) return;
+
+          // Always score against the LATEST query (fixes "loaded but not visible" bug)
+          const latestQuery = this.searchQuery.trim();
+          if (!latestQuery) return;
+
+          try {
+            const qVec = await window.CRAFT_AI.engine.embedQuery(latestQuery);
+            if (!this.aiMode) return;
+            this.renderInstantHybrid(qVec, vecMap);
+          } catch (err) {
+            console.error('Query embedding error:', err);
           }
-          
-          // Sort by highest score
-          this.docsEmbeddings.sort((a, b) => b.score - a.score);
-          
-          // Format top 3 semantic results
-          const topResults = this.docsEmbeddings.slice(0, 3).filter(r => r.score > 0.1);
-          
-          this.searchResults = topResults.map(r => {
-            const cleanText = r.text.replace(/[#*`>\-]/g, ' ').replace(/\s+/g, ' ');
-            
-            // Generate a bulletproof target string (only letters & numbers) to guarantee DOM match
-            const alphanumericOnly = r.text.toLowerCase().replace(/[^a-z0-9]/g, '');
-            const targetScrollText = alphanumericOnly.substring(0, 50); 
-            
-            const cleanSnippet = cleanText.substring(0, 150).trim() + "...";
-            return {
-              title: r.title + ` (AI Match: ${Math.round(r.score*100)}%)`,
-              snippet: `<span class="px-1 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 mr-2 border border-emerald-500/20">AI RESULT</span> ` + cleanSnippet,
-              docObj: r.docObj,
-              query: targetScrollText // Bulletproof targeting
-            }
-          });
-          this.searchIndex = 0;
         },
 
         processGitHubAlerts(markdown) {
           const alertRegex = />\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\n(?:>.*\n?)*/gi;
-          
+
           return markdown.replace(alertRegex, (match) => {
             const lines = match.split('\n');
             const typeMatch = lines[0].match(/\[!(.*?)\]/i);
             const type = typeMatch ? typeMatch[1].toUpperCase() : 'NOTE';
-            
-            lines.shift(); 
-            const content = lines.map(line => line.replace(/^>\s?/, '')).join('\n').trim();
-            
-            // Sleek Linear-style alerts
+
+            lines.shift();
+            const content = lines.map((line) => line.replace(/^>\s?/, '')).join('\n').trim();
+
             const styles = {
               NOTE: 'border-blue-500/20 text-blue-400',
               TIP: 'border-emerald-500/20 text-emerald-400',
@@ -1006,7 +1343,7 @@
               WARNING: 'border-amber-500/20 text-amber-400',
               CAUTION: 'border-red-500/20 text-red-400'
             };
-            
+
             const icons = {
               NOTE: `<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
               TIP: `<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>`,
@@ -1014,18 +1351,16 @@
               WARNING: `<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>`,
               CAUTION: `<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`
             };
-            
+
             const style = styles[type] || styles['NOTE'];
-            const iconColor = style.split(' ')[1]; // extract text color
+            const iconColor = style.split(' ')[1];
             const icon = icons[type] || icons['NOTE'];
-            
             const parsedContent = marked.parse(content);
 
-            // Returns a sleek box with a left border and completely transparent body like Linear
-            return `\n<div class="my-8 px-4 py-4 border-l-2 ${style} bg-[#0A0A0A] flex gap-3">\n<div class="shrink-0 mt-0.5 ${iconColor}">${icon}</div>\n<div class="text-[14px] text-[#888] leading-relaxed [&>p]:mb-0 [&>p]:mt-0 w-full prose-p:mb-0">${parsedContent}</div>\n</div>\n`;
+            return `\n<div class="my-8 px-4 py-4 border-l-2 ${style} bg-surface rounded-r-lg border border-border flex gap-3">\n<div class="shrink-0 mt-0.5 ${iconColor}">${icon}</div>\n<div class="text-[14px] text-text-secondary leading-relaxed [&>p]:mb-0 [&>p]:mt-0 w-full prose-p:mb-0">${parsedContent}</div>\n</div>\n`;
           });
         }
-      }
+      };
     }
   </script>
 </body>

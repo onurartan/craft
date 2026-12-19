@@ -10,7 +10,7 @@
 
 # Project Metadata
 name: craft
-# version: 0.2.0 # if .version file have you dont need this
+version: "file:.version"
 
 # Build Engine Configuration
 toolchain: go1.25.0
@@ -18,7 +18,7 @@ entry_point: .
 output_dir: bin
 
 # Automatically inject the version string into this package at build time
-# version_pkg: main.CraftAppVersion
+version_pkg: main.CraftAppVersion
 
 # Target Platforms
 build_all: false
@@ -56,7 +56,7 @@ commands:
 
   # Markdown Viewer
   # Quickly previews a markdown file without typing long CLI flags manually.
-  # Usage: craft run mdview <path/to/file.md>
+  # Usage: craft task mdview <path/to/file.md>
   mdview: uv run docs/server.py --md-view {ARGS}
 
   # Nested Tasks

@@ -16,7 +16,7 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	initCmd := &cobra.Command{
 		Use:     "init [name|fix]",
-		Short:   "Smart initialization of " + ConfigFileName,
+		Short:   "Initialize " + ConfigFileName + " for this project",
 		GroupID: "core",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			UI.PrintBanner()
@@ -28,20 +28,30 @@ func registerCLICommands(rootCmd *cobra.Command) {
 	}
 
 	addCmd := &cobra.Command{
-		Use:     "add [packages...]",
-		Short:   "Add Go packages and update dependencies",
-		GroupID: "core",
+		Use:                "add [flags...] [packages...]",
+		Short:              "Add Go packages and update dependencies",
+		GroupID:            "core",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			args = stripVerboseFlag(args)
 			UI.PrintBanner()
 			return ExecuteAddProcess(args)
 		},
 	}
 
 	removeCmd := &cobra.Command{
-		Use:     "remove [packages...]",
-		Short:   "Remove Go packages and clean dependencies",
-		GroupID: "core",
+		Use:                "remove [packages...]",
+		Short:              "Remove Go packages and clean dependencies",
+		GroupID:            "core",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			args = stripVerboseFlag(args)
 			UI.PrintBanner()
 			return ExecuteRemoveProcess(args)
 		},
@@ -58,27 +68,99 @@ func registerCLICommands(rootCmd *cobra.Command) {
 	}
 
 	buildCmd := &cobra.Command{
-		Use:     "build",
-		Short:   "Compile the project artifacts",
+		Use:     "build [entry]",
+		Short:   "Compile the project artifacts (accepts native 'go build' flags)",
 		GroupID: "core",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return executeBuildProcess(false)
+			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
+				flagGoBuild = append(flagGoBuild, args[dash:]...)
+				args = args[:dash]
+			}
+			return executeBuildProcess(args...)
 		},
 	}
 
 	runCmd := &cobra.Command{
-		Use:     "run",
-		Short:   "Compile and execute current host binary, or run a custom task",
-		GroupID: "core",
+		Use:                "run [go-build-flags...] [-- app-args...]",
+		Short:              "Build and run the project binary (or an inline script with --script)",
+		Long:               "Build and execute the project binary for the current host.\nAccepts native 'go build' flags (e.g. -race, -buildvcs=false) before '--'.\nUse 'craft run --script <file.go> [args...]' to run an isolated Go script.",
+		GroupID:            "core",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return executeRunProcess(cmd, args)
 		},
 	}
 
-	irunCmd := &cobra.Command{
-		Use:     "irun",
-		Short:   "Execute existing binary immediately",
+	taskCmd := &cobra.Command{
+		Use:                "task [-g|--project <name>] [--path <path>] [name] [args...]",
+		Aliases:            []string{"t"},
+		Short:              "Run a custom task from .craft.yaml (local or registered global project)",
+		GroupID:            "core",
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return executeTaskProcess(cmd, args)
+		},
+	}
+
+	// --- Global Project Registry ---
+	globalCmd := &cobra.Command{
+		Use:     "global",
+		Short:   "Manage globally registered Craft projects",
 		GroupID: "core",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	var globalAddForce bool
+	globalAddCmd := &cobra.Command{
+		Use:   "add [name]",
+		Short: "Register the current Craft project globally",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return ExecuteGlobalAdd(args, globalAddForce)
+		},
+	}
+	globalAddCmd.Flags().BoolVar(&globalAddForce, "force", false, "Update the name if this directory is already registered")
+
+	globalLsCmd := &cobra.Command{
+		Use:     "ls [name]",
+		Aliases: []string{"list"},
+		Short:   "List registered projects or the tasks of a named project",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return ExecuteGlobalList(args)
+		},
+	}
+
+	var globalRmPath string
+	globalRmCmd := &cobra.Command{
+		Use:     "rm [name]",
+		Aliases: []string{"remove"},
+		Short:   "Unregister a project without deleting its files",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return ExecuteGlobalRemove(args, globalRmPath)
+		},
+	}
+	globalRmCmd.Flags().StringVar(&globalRmPath, "path", "", "Unregister the project matching this exact path")
+
+	globalPruneCmd := &cobra.Command{
+		Use:   "prune",
+		Short: "Remove entries whose directory or .craft.yaml no longer exists",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return ExecuteGlobalPrune()
+		},
+	}
+
+	globalCmd.AddCommand(globalAddCmd, globalLsCmd, globalRmCmd, globalPruneCmd)
+
+	irunCmd := &cobra.Command{
+		Use:                "irun [args...]",
+		Short:              "Execute existing binary immediately",
+		GroupID:            "core",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return executeIRunProcess(cmd, args)
 		},
@@ -95,7 +177,7 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	cleanCmd := &cobra.Command{
 		Use:     "clean",
-		Short:   "Deep clean artifacts and Go cache",
+		Short:   "Remove build artifacts and caches",
 		GroupID: "diag",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			UI.PrintBanner()
@@ -118,40 +200,49 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	doctorCmd := &cobra.Command{
 		Use:     "doctor",
-		Short:   "Diagnose system and configuration health",
+		Short:   "Inspect Go toolchain, workspace versions, and environment health",
 		GroupID: "diag",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			UI.PrintBanner()
 			return ExecuteDoctorProcess()
 		},
 	}
 
 	tidyCmd := &cobra.Command{
-		Use:     "tidy",
-		Short:   "Synchronize module dependencies",
-		GroupID: "go",
+		Use:                "tidy [flags...]",
+		Short:              "Synchronize module dependencies",
+		GroupID:            "go",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ExecuteTidyProcess()
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			return ExecuteTidyProcess(stripVerboseFlag(args)...)
 		},
 	}
 
 	fmtCmd := &cobra.Command{
-		Use:                "fmt",
+		Use:                "fmt [packages/flags...]",
 		Short:              "Format Go source code",
 		GroupID:            "go",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ExecuteFmtProcess(args...)
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			return ExecuteFmtProcess(stripVerboseFlag(args)...)
 		},
 	}
 
 	vetCmd := &cobra.Command{
-		Use:                "vet",
+		Use:                "vet [packages/flags...]",
 		Short:              "Run static analysis",
 		GroupID:            "go",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ExecuteVetProcess(args...)
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			return ExecuteVetProcess(stripVerboseFlag(args)...)
 		},
 	}
 
@@ -161,26 +252,49 @@ func registerCLICommands(rootCmd *cobra.Command) {
 		GroupID:            "go",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ExecuteTestProcess(args...)
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			return ExecuteTestProcess(stripVerboseFlag(args)...)
 		},
 	}
 
 	genCmd := &cobra.Command{
-		Use:                "gen",
+		Use:                "gen [packages/flags...]",
 		Short:              "Run code generation",
 		GroupID:            "go",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ExecuteGenerateProcess(args...)
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
+			return ExecuteGenerateProcess(stripVerboseFlag(args)...)
+		},
+	}
+
+	goCmd := &cobra.Command{
+		Use:                "go [args...]",
+		Short:              "Run any native 'go' command with the project toolchain",
+		GroupID:            "go",
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return cmd.Help()
+			}
+			return ExecuteGoPassthrough(args...)
 		},
 	}
 
 	installCmd := &cobra.Command{
-		Use:     "install [package]",
-		Aliases: []string{"i"},
-		Short:   "Install binary to GOBIN",
-		GroupID: "core",
+		Use:                "install [flags...] [packages...]",
+		Aliases:            []string{"i"},
+		Short:              "Install binary to GOBIN",
+		GroupID:            "core",
+		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isHelpFlag(args) {
+				return cmd.Help()
+			}
 			return ExecuteInstallProcess(args)
 		},
 	}
@@ -274,32 +388,57 @@ func registerCLICommands(rootCmd *cobra.Command) {
 
 	// Flag orchestration
 	setupFlags(buildCmd)
-	runCmd.Flags().BoolVar(&flagScript, "script", false, "Execute the target file as an isolated script")
 
 	ConfigLoad()
-	injectCustomCommands(rootCmd)
 
-	// Add custom commands to runCmd.Long dynamically!
-	if len(AppConfig.Commands) > 0 {
-		var sb strings.Builder
-		sb.WriteString("Compile and execute current host binary.\n\n")
-		sb.WriteString("Available Custom Tasks (from .craft.yaml):\n")
-		for key := range AppConfig.Commands {
-			if key != "envs" {
-				sb.WriteString(fmt.Sprintf("  craft run %s\n", key))
-			}
+	var sb strings.Builder
+	sb.WriteString("Run a custom task defined under 'commands:' in .craft.yaml.\n")
+	sb.WriteString("Run 'craft task' (or 'craft t') with no arguments to list available tasks.\n\n")
+	sb.WriteString("Flags (must precede the task name):\n")
+	sb.WriteString("  -g, --project <name>   Run a task from a globally registered project\n")
+	sb.WriteString("      --path <path>      Select a specific project path when names collide\n")
+	sb.WriteString("      --verbose          Enable verbose output\n")
+	sb.WriteString("  -h, --help             Show help for task\n\n")
+	sb.WriteString("Examples:\n")
+	sb.WriteString("  craft task setup\n")
+	sb.WriteString("  craft t -g craft mdview README.md\n")
+	sb.WriteString("  craft t -g craft --path /path/to/craft mdview README.md")
+	if paths := taskPaths("", AppConfig.Commands); len(paths) > 0 {
+		sb.WriteString("\n\nAvailable Tasks (from .craft.yaml):\n")
+		for _, p := range paths {
+			sb.WriteString(fmt.Sprintf("  craft task %s\n", p))
 		}
-		runCmd.Long = sb.String()
 	}
+	taskCmd.Long = sb.String()
 
 	versionCmd := &cobra.Command{
 		Use:     "version",
 		Short:   "Print the version number of Craft",
 		GroupID: "core",
 		Run: func(cmd *cobra.Command, args []string) {
-			pterm.Printf("Craft Build Engine %s\n", pterm.FgCyan.Sprint(CraftAppVersion))
+			pterm.Printf("craft %s\n", pterm.FgCyan.Sprint(CraftAppVersion))
 		},
 	}
 
-	rootCmd.AddCommand(initCmd, createCmd, addCmd, removeCmd, syncCmd, buildCmd, runCmd, irunCmd, devCmd, cleanCmd, checkCmd, doctorCmd, tidyCmd, fmtCmd, vetCmd, testCmd, genCmd, installCmd, toolchainCmd, versionCmd)
+	rootCmd.AddCommand(initCmd, createCmd, addCmd, removeCmd, syncCmd, buildCmd, runCmd, taskCmd, globalCmd, irunCmd, devCmd, cleanCmd, checkCmd, doctorCmd, tidyCmd, fmtCmd, vetCmd, testCmd, genCmd, goCmd, installCmd, toolchainCmd, versionCmd)
+}
+
+func isHelpFlag(args []string) bool {
+	return len(args) == 1 && (args[0] == "-h" || args[0] == "--help")
+}
+
+// stripVerboseFlag extracts Craft's --verbose flag before "--" for DisableFlagParsing commands.
+func stripVerboseFlag(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i, arg := range args {
+		if arg == "--" {
+			return append(out, args[i:]...)
+		}
+		if arg == "--verbose" {
+			flagVerbose = true
+			continue
+		}
+		out = append(out, arg)
+	}
+	return out
 }

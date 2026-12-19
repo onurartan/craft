@@ -1,68 +1,71 @@
-# Craft Architecture Overview
+# Architecture Overview
 
-Craft is engineered as a robust, declarative orchestrator specifically tailored for the Go ecosystem. It bridges the gap between primitive `go build` shell scripts and overly complex CI/CD orchestration tools by acting as a unified middleware engine.
-
-This document outlines the internal architecture, core modules, and the execution pipeline of the Craft CLI.
-
-## Core Execution Pipeline
-
-When you invoke a `craft` command, the engine goes through a deterministic lifecycle to ensure your environment, configuration, and source code are perfectly aligned.
-
-```mermaid
-graph TD
-    A[User Execution 'craft build'] --> B{Cobra CLI Parser}
-    B --> C[Load .craft.yaml]
-    B --> D[Parse CLI Flags]
-    C --> E[Configuration Merger]
-    D --> E
-    E --> F[Resolve Build Profiles]
-    F --> G{Command Router}
-    
-    G -->|craft build| H[Builder Engine]
-    G -->|craft dev| I[Watcher & Debouncer]
-    G -->|craft create| J[Scaffolding Wizard]
-    G -->|craft custom| K[Task Runner Engine]
-
-    H --> L[Compile Targets Concurrent]
-    I --> M[fsnotify Watch Loop]
-    J --> N[Render pterm & Templates]
-    K --> O[Macro Expansion & OS Exec]
-```
-
-## Core Modules
-
-### 1. Configuration & Merger Engine
-Craft's behavior is entirely driven by the `AppConfig` struct, which is populated by `.craft.yaml`. The Merger Engine acts as the source of truth, establishing priority:
-1. **CLI Flags** (Highest Priority - e.g., `--out dist`)
-2. **Build Profiles** (e.g., `craft build -P release`)
-3. **Global `craft.yaml` settings** (Lowest Priority)
-
-This ensures CI/CD environments can dynamically override local settings without modifying files.
-
-### 2. The Builder Engine
-The Builder is a highly optimized wrapper around the native Go toolchain (`go build`). It does not reinvent compilation; instead, it orchestrates it beautifully.
-* **Target Resolution**: Dynamically calculates the OS/Arch build matrix based on configuration.
-* **Concurrent Compilation**: When multiple platforms are targeted, the Builder spawns goroutines to compile them simultaneously.
-* **LDFLAGS Injection**: Safely injects variables (like version numbers and timestamps) into the binary dynamically using `-X` flags.
-
-### 3. Hot-Reload Watcher
-The `dev` command uses a sophisticated, debounced filesystem watcher powered by `fsnotify`.
-* **Smart Debouncing**: Prevents multiple rebuilds from triggering when an IDE (like VSCode) saves multiple files in a fraction of a second (defaults to 500ms).
-* **Isolated Temporary Builds**: Unlike traditional tools, `craft dev` compiles to a hidden, secure OS temporary directory (`/tmp/craft-dev-...`). This prevents your working directory from being littered with intermediate binaries.
-* **Graceful Shutdown**: Intercepts `SIGINT`/`SIGTERM` to gracefully kill the running sub-process before exiting, preventing zombie processes on specific operating systems.
-
-### 4. Task Runner
-The Task Runner is Craft's native command orchestration engine.
-* Parses the `commands` block in `.craft.yaml`.
-* Injects runtime macros (e.g., `{OS}`, `{APP_BIN_PATH}`).
-* Routes execution directly through the host operating system's native shell (`cmd.exe` or `sh`), enabling output piping and native operators.
-
-### 5. Scaffolding Wizard
-Craft provides immediate value to new projects via the `init` and `create` commands.
-* **`init`**: Scans an existing directory, parses `go.mod`, locates the `main.go` entry point, and automatically generates an optimized `.craft.yaml`.
-* **`create`**: Uses `pterm` for a beautiful, interactive CLI wizard that templates complete boilerplate projects (Fiber, Gin, or Cobra) from an embedded filesystem.
+Craft is a single-binary Go CLI that wraps the native `go` toolchain rather than replacing it. All project behavior flows from `.craft.yaml`, merged with optional profiles and CLI flags, into isolated Go subprocesses.
 
 ---
 
-> [!TIP]
-> Craft's modular design means you can use it strictly as a build orchestrator, just as a task runner, or as your complete daily driver for Go development.
+## High-Level Execution Flow
+
+```mermaid
+graph TD
+    A[CLI Invocation] --> B[Cobra Router & Native Go Flag Extractor]
+    B --> C[Load .craft.yaml + Profile + CLI Overrides]
+    C --> D[Toolchain Resolver]
+    D --> D1["Validate go.work / go.mod"]
+    D --> D2["Build Isolated Env (GOTOOLCHAIN=local, GOROOT, PATH)"]
+    D2 --> E{Command Engine}
+
+    E -->|craft build| F[Concurrent Multi-Target Builder]
+    E -->|craft run| G[Run Engine + Artifact Isolation]
+    E -->|craft dev| H[fsnotify Watcher + Debouncer]
+    E -->|craft task / global| I[Task Runner + Global Registry]
+    E -->|craft go / test / install| J[Go Toolchain Wrappers]
+```
+
+---
+
+## Configuration Precedence
+
+When a build command runs, settings are merged in a strict order so CI pipelines can override local defaults without modifying `.craft.yaml`:
+
+1. **CLI flags** (highest priority, e.g. `--out dist`, `-buildvcs=false`, `-- -v`)
+2. **Build profile** (`craft build -P release`)
+3. **Project `.craft.yaml`**
+4. **Built-in defaults** (lowest priority)
+
+---
+
+## Core Subsystems
+
+### 1. Toolchain Resolver & Isolation (`toolchain.go`)
+Every `go` subprocess spawned by Craft goes through a single resolver (`ResolveToolchain`):
+- Normalizes pinned versions (requiring explicit patch versions like `go1.25.0`).
+- Checks `go.work` (unless `GOWORK=off`) and the nearest `go.mod` starting from `entry_point`; fails fast if either requires a newer Go version than `.craft.yaml` pins.
+- Downloads missing toolchains under per-version cross-platform file locks (`flock` on Unix, `LockFileEx` on Windows), verifies official `go.dev` SHA-256 checksums, extracts safely on the same filesystem, verifies `go version` in an empty temporary directory with `GOTOOLCHAIN=local`, writes a completion marker, and moves into `~/.craft/toolchains/<version>` atomically.
+- Invokes `<toolchainDir>/bin/go` directly with `GOTOOLCHAIN=local`, `GOROOT`, and `<toolchainDir>/bin` prepended to `PATH`.
+
+### 2. Builder Engine (`builder.go`)
+- Resolves `platforms` or `build_all` targets and compiles them concurrently in deterministic order.
+- Merges Craft defaults (`-trimpath`, `-s -w`, `-X` version injection, `tags`) with `build_flags` and CLI native `go build` flags (preserving pattern-scoped `-ldflags` like `all=-N`, placing `-C` first, and enabling `CGO_ENABLED=1` for `-race`/`-msan`/`-asan`).
+- For `craft run`, compares the effective Go build flags against `craft build`: identical flags reuse `./bin/<app>`, while differing flags (such as `-race`) isolate the binary under `./.craft/bin/<app>` so production binaries are never overwritten.
+- When `auto_install: true` and compilation fails due to missing modules or `go.sum` entries, runs `go mod tidy` once and retries.
+
+### 3. Task Runner & Global Registry (`task_runner.go`, `global.go`)
+- Executes tasks declared under `commands:` via `craft task` (alias `craft t`), supporting strings, sequential arrays, nested task groups, OS maps, `$` task references (depth-limited to 4), macros (`{OS}`, `{ARCH}`, `{WORKSPACE_ROOT}`, `{CALLER_DIR}`, `{APP_BIN_PATH}`, `{ARGS}`), and `commands.envs`.
+- `craft global` maintains `~/.craft/projects.yaml` (a versioned list schema written atomically via temp file + `os.Rename`) so `craft task -g <project>` can execute tasks from any directory. The target project's own `.craft.yaml` remains the single source of truth; tasks run with `cmd.Dir` set to the target project root and `CRAFT_CALLER_DIR` set to the caller's working directory.
+
+### 4. Hot-Reload Watcher (`watcher.go`)
+- Uses `fsnotify` with recursive directory discovery (`filepath.WalkDir`) and dynamic watching of newly created subdirectories.
+- Debounces rapid IDE save bursts (`delay_ms`, default 500 ms), triggers `pre_build` / `post_build` hooks, compiles to an OS temp file, and cleans up the running child process and temp binary on rebuild or `SIGINT`/`SIGTERM`.
+
+### 5. Asset Minifier & Inline Scripts (`minifier.go`, `tools.go`)
+- **Minifier**: Compresses configured web assets into `<dir>_min` using `tdewolff/minify/v2` and streams non-minifiable files via `io.Copy` to keep RAM usage flat.
+- **Inline scripts**: `craft run --script <file.go>` caches an isolated module per normalized path and SHA-256 content hash under `~/.craft/script-cache/`, running `go mod tidy` only when content changes and passively expiring caches older than 24 hours.
+
+---
+
+## Output Stream Contract
+
+Craft separates diagnostic output from program output so commands compose safely in pipes and scripts:
+- **Craft status, warnings, errors, and `craft run` / `craft global` / `craft doctor` messages** write to `stderr` (respecting TTY detection and `NO_COLOR`).
+- **Application and task output** flows directly to `stdout` / `stderr` untouched.

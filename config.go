@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pterm/pterm"
 	"golang.org/x/tools/go/packages"
 	"gopkg.in/yaml.v3"
 )
@@ -19,11 +20,13 @@ const (
 )
 
 type ProfileConfig struct {
-	OutputDir string   `yaml:"output_dir"`
-	Name      string   `yaml:"name"`
-	BuildAll  bool     `yaml:"build_all"`
-	Platforms []string `yaml:"platforms"`
-	ExactName bool     `yaml:"exact_name"`
+	OutputDir  string   `yaml:"output_dir"`
+	Name       string   `yaml:"name"`
+	BuildAll   *bool    `yaml:"build_all"`
+	Platforms  []string `yaml:"platforms"`
+	ExactName  *bool    `yaml:"exact_name"`
+	Tags       []string `yaml:"tags"`
+	BuildFlags []string `yaml:"build_flags"`
 }
 
 type WatchConfig struct {
@@ -70,6 +73,7 @@ type Config struct {
 	CgoEnabled  bool                     `yaml:"cgo_enabled"`
 	Race        bool                     `yaml:"race"`
 	Tags        []string                 `yaml:"tags"`
+	BuildFlags  []string                 `yaml:"build_flags"`
 	Dev         DevConfig                `yaml:"dev"`
 	Minify      MinifyConfig             `yaml:"minify"`
 }
@@ -82,8 +86,8 @@ func ConfigExists() bool {
 	return !os.IsNotExist(err)
 }
 
-func ConfigLoad() {
-	AppConfig = Config{
+func defaultConfig() Config {
+	return Config{
 		Name:        "craft-app",
 		Version:     "1.0.0",
 		Toolchain:   "",
@@ -107,12 +111,32 @@ func ConfigLoad() {
 			Dirs:       []string{},
 		},
 	}
+}
+
+// LoadConfigFromDir reads <dir>/.craft.yaml overlaid onto defaultConfig.
+func LoadConfigFromDir(dir string) (Config, error) {
+	cfg := defaultConfig()
+	data, err := os.ReadFile(filepath.Join(dir, ConfigFileName))
+	if err != nil {
+		return cfg, err
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func ConfigLoad() {
+	engineReady = false
+	AppConfig = defaultConfig()
 
 	if ConfigExists() {
-		data, err := os.ReadFile(ConfigFileName)
-		if err == nil {
-			_ = yaml.Unmarshal(data, &AppConfig)
+		cfg, err := LoadConfigFromDir(".")
+		if err != nil {
+			pterm.Warning.Printf("Failed to load %s: %v\n", ConfigFileName, err)
+			return
 		}
+		AppConfig = cfg
 	}
 }
 
@@ -143,6 +167,7 @@ func UpdateToolchainInConfig(version string) error {
 	}
 
 	if len(yamlRoot.Content) == 0 || yamlRoot.Content[0].Kind != yaml.MappingNode {
+		AppConfig.Toolchain = version
 		return ConfigSave() // Fallback if YAML is malformed
 	}
 
@@ -151,6 +176,8 @@ func UpdateToolchainInConfig(version string) error {
 
 	for i := 0; i < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value == "toolchain" {
+			mapping.Content[i+1].Kind = yaml.ScalarNode
+			mapping.Content[i+1].Tag = "!!str"
 			mapping.Content[i+1].Value = version
 			found = true
 			break
@@ -159,23 +186,23 @@ func UpdateToolchainInConfig(version string) error {
 
 	if !found {
 		keyNode := &yaml.Node{Kind: yaml.ScalarNode, Value: "toolchain"}
-		valNode := &yaml.Node{Kind: yaml.ScalarNode, Value: version}
-		
+		valNode := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: version}
+
 		newContent := make([]*yaml.Node, 0, len(mapping.Content)+2)
 		inserted := false
-		
+
 		for i := 0; i < len(mapping.Content); i += 2 {
-			if mapping.Content[i].Value == "entry_point" || mapping.Content[i].Value == "output_dir" {
+			if !inserted && (mapping.Content[i].Value == "entry_point" || mapping.Content[i].Value == "output_dir") {
 				newContent = append(newContent, keyNode, valNode)
 				inserted = true
 			}
 			newContent = append(newContent, mapping.Content[i], mapping.Content[i+1])
 		}
-		
+
 		if !inserted {
 			newContent = append(newContent, keyNode, valNode)
 		}
-		
+
 		mapping.Content = newContent
 	}
 
@@ -184,12 +211,20 @@ func UpdateToolchainInConfig(version string) error {
 		return err
 	}
 
-	return os.WriteFile(ConfigFileName, out, 0644)
+	if err := os.WriteFile(ConfigFileName, out, 0644); err != nil {
+		return err
+	}
+	AppConfig.Toolchain = version
+	return nil
 }
 
 func ResolveVersion() {
+	ResolveVersionIn(".")
+}
+
+func ResolveVersionIn(dir string) {
 	if strings.HasPrefix(AppConfig.Version, "in_go:") {
-		ver, err := extractVersionFromAST(strings.TrimPrefix(AppConfig.Version, "in_go:"))
+		ver, err := extractVersionFromAST(strings.TrimPrefix(AppConfig.Version, "in_go:"), dir)
 		if err == nil {
 			AppConfig.Version = ver
 		} else {
@@ -198,7 +233,11 @@ func ResolveVersion() {
 	} else if strings.HasPrefix(AppConfig.Version, "file:") {
 		directive := strings.TrimPrefix(AppConfig.Version, "file:")
 		parts := strings.SplitN(directive, "|", 2)
-		data, err := os.ReadFile(parts[0])
+		filePath := parts[0]
+		if !filepath.IsAbs(filePath) && dir != "" && dir != "." {
+			filePath = filepath.Join(dir, filePath)
+		}
+		data, err := os.ReadFile(filePath)
 		if err == nil {
 			if len(parts) == 1 {
 				AppConfig.Version = strings.TrimSpace(string(data))
@@ -216,13 +255,16 @@ func ResolveVersion() {
 	}
 }
 
-func extractVersionFromAST(directive string) (string, error) {
+func extractVersionFromAST(directive, dir string) (string, error) {
 	lastDot := strings.LastIndex(directive, ".")
 	if lastDot == -1 {
 		return "", fmt.Errorf("invalid AST directive")
 	}
 	pkgPath, varName := directive[:lastDot], directive[lastDot+1:]
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedSyntax | packages.NeedFiles | packages.NeedName}, pkgPath)
+	pkgs, err := packages.Load(&packages.Config{
+		Dir:  dir,
+		Mode: packages.NeedSyntax | packages.NeedFiles | packages.NeedName,
+	}, pkgPath)
 	if err != nil {
 		return "", err
 	}

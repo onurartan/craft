@@ -19,7 +19,7 @@ jobs:
       - name: Setup Go Environment
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: go.mod
 
       - name: Bootstrap Craft
         run: go install .
@@ -28,7 +28,7 @@ jobs:
         run: craft check
 
       - name: Compile Cross-Platform Artifacts
-        run: craft build --all --strip
+        run: craft build --all --exact-name=false --strip --version "${GITHUB_REF_NAME#v}" --ver-pkg main.CraftAppVersion
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2

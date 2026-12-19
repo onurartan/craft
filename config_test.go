@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -170,5 +171,35 @@ func TestExtractFromStruct(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUpdateToolchainInConfig_NoDuplicateKey(t *testing.T) {
+	cleanup := setupMockEnvironment(t, `name: demo
+entry_point: .
+output_dir: bin
+`)
+	defer cleanup()
+	ConfigLoad()
+
+	if err := UpdateToolchainInConfig("go1.25.0"); err != nil {
+		t.Fatalf("UpdateToolchainInConfig failed: %v", err)
+	}
+
+	raw, err := os.ReadFile(ConfigFileName)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", ConfigFileName, err)
+	}
+	if count := strings.Count(string(raw), "toolchain:"); count != 1 {
+		t.Fatalf("expected exactly 1 toolchain key, got %d:\n%s", count, string(raw))
+	}
+
+	// Ensure YAML parses cleanly with yaml.v3 (which rejects duplicate keys)
+	cfg, err := LoadConfigFromDir(".")
+	if err != nil {
+		t.Fatalf("LoadConfigFromDir failed after UpdateToolchainInConfig: %v", err)
+	}
+	if cfg.Toolchain != "go1.25.0" {
+		t.Errorf("Toolchain = %q, want go1.25.0", cfg.Toolchain)
 	}
 }

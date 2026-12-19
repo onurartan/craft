@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
@@ -62,6 +66,8 @@ func resetGlobals() {
 	flagStrip = true
 	flagExactName = false
 	flagProfile = ""
+	flagGoBuild = nil
+	engineReady = false
 }
 
 // TestPrepareEngine_Priority ensures that CLI flags override profiles,
@@ -178,5 +184,187 @@ func TestSetupFlags(t *testing.T) {
 	defaultStrip, err := cmd.Flags().GetBool("strip")
 	if err != nil || !defaultStrip {
 		t.Errorf("expected default strip flag to be true, got %v", defaultStrip)
+	}
+}
+
+func TestExtractCLIGoFlags(t *testing.T) {
+	defer resetGlobals()
+
+	root := &cobra.Command{Use: "craft"}
+	setupFlags(root)
+	registerCLICommands(root)
+
+	// Build command extracts native Go flags.
+	resetGlobals()
+	rest := extractCLIGoFlags(root, []string{"build", "-buildvcs=false", "--out", "dist"})
+	if !reflect.DeepEqual(rest, []string{"build", "--out", "dist"}) {
+		t.Errorf("unexpected rest for build: %v", rest)
+	}
+	if !reflect.DeepEqual(flagGoBuild, []string{"-buildvcs=false"}) {
+		t.Errorf("unexpected flagGoBuild for build: %v", flagGoBuild)
+	}
+
+	// Task command must NOT strip flags meant for user tasks.
+	resetGlobals()
+	taskArgs := []string{"task", "mytask", "-buildvcs=false", "-race"}
+	rest = extractCLIGoFlags(root, taskArgs)
+	if !reflect.DeepEqual(rest, taskArgs) {
+		t.Errorf("expected task args untouched, got %v", rest)
+	}
+	if len(flagGoBuild) != 0 {
+		t.Errorf("expected no flagGoBuild for task, got %v", flagGoBuild)
+	}
+}
+
+func TestParseRunArgs(t *testing.T) {
+	defer resetGlobals()
+
+	got := parseRunArgs([]string{"-race", "-buildvcs=false", "--", "migrate", "--force"})
+	if !got.sawDash {
+		t.Error("expected sawDash=true")
+	}
+	if !reflect.DeepEqual(got.goFlags, []string{"-race", "-buildvcs=false"}) {
+		t.Errorf("goFlags = %v", got.goFlags)
+	}
+	if !reflect.DeepEqual(got.appArgs, []string{"migrate", "--force"}) {
+		t.Errorf("appArgs = %v", got.appArgs)
+	}
+
+	script := parseRunArgs([]string{"--script", "example/script.go", "--count=5"})
+	if !script.scriptMode || !reflect.DeepEqual(script.appArgs, []string{"example/script.go", "--count=5"}) {
+		t.Errorf("unexpected script parse: %+v", script)
+	}
+
+	appFlag := parseRunArgs([]string{"--port", "8080"})
+	if appFlag.sawDash || len(appFlag.goFlags) != 0 || !reflect.DeepEqual(appFlag.appArgs, []string{"--port", "8080"}) {
+		t.Errorf("unexpected appFlag parse: %+v", appFlag)
+	}
+}
+
+func TestExecuteRunProcess_RemovedTaskRedirect(t *testing.T) {
+	cleanup := setupMockEnvironment(t, `
+name: demo-app
+commands:
+  migrate:
+    db: "echo should-not-run"
+  setup: "echo should-not-run"
+`)
+	defer cleanup()
+	ConfigLoad()
+
+	var buf bytes.Buffer
+	origStderr := stderrWriter
+	stderrWriter = &buf
+	defer func() { stderrWriter = origStderr }()
+
+	cmd := &cobra.Command{Use: "run"}
+	err := executeRunProcess(cmd, []string{"setup"})
+	if !errors.Is(err, errPrinted) {
+		t.Fatalf("expected errPrinted, got %v", err)
+	}
+	want := "error: 'craft run setup' has been removed. Use 'craft task setup' (or 'craft t setup') instead."
+	if strings.TrimSpace(buf.String()) != want {
+		t.Errorf("stderr = %q; want %q", strings.TrimSpace(buf.String()), want)
+	}
+
+	// Nested task redirect
+	buf.Reset()
+	err = executeRunProcess(cmd, []string{"migrate", "db"})
+	if !errors.Is(err, errPrinted) {
+		t.Fatalf("expected errPrinted for nested task, got %v", err)
+	}
+	wantNested := "error: 'craft run migrate db' has been removed. Use 'craft task migrate db' (or 'craft t migrate db') instead."
+	if strings.TrimSpace(buf.String()) != wantNested {
+		t.Errorf("stderr = %q; want %q", strings.TrimSpace(buf.String()), wantNested)
+	}
+}
+
+func TestFormatDisplayPathAndDuration(t *testing.T) {
+	if got := formatDisplayPath("bin/movixar-api"); got != "./bin/movixar-api" {
+		t.Errorf("got %q, want ./bin/movixar-api", got)
+	}
+	if got := formatDisplayPath(".craft/bin/movixar-api"); got != "./.craft/bin/movixar-api" {
+		t.Errorf("got %q, want ./.craft/bin/movixar-api", got)
+	}
+	if got := formatRunDuration(800 * time.Millisecond); got != "0.8s" {
+		t.Errorf("got %q, want 0.8s", got)
+	}
+	if got := formatRunDuration(45 * time.Millisecond); got != "0.04s" && got != "0.05s" {
+		t.Errorf("got %q, want ~0.05s", got)
+	}
+}
+
+func TestPrepareEngine_ProfileOverridesBoolToFalse(t *testing.T) {
+	cleanup := setupMockEnvironment(t, `
+name: craft
+exact_name: true
+build_all: true
+profiles:
+  release:
+    output_dir: dist
+    exact_name: false
+    build_all: false
+    platforms: ["linux/amd64", "windows/amd64"]
+`)
+	defer cleanup()
+	ConfigLoad()
+
+	flagProfile = "release"
+	prepareEngine()
+
+	if AppConfig.ExactName {
+		t.Errorf("expected profile exact_name: false to override top-level true")
+	}
+	if AppConfig.BuildAll {
+		t.Errorf("expected profile build_all: false to override top-level true")
+	}
+	if AppConfig.OutputDir != "dist" {
+		t.Errorf("OutputDir = %q, want dist", AppConfig.OutputDir)
+	}
+	if !reflect.DeepEqual(AppConfig.Platforms, []string{"linux/amd64", "windows/amd64"}) {
+		t.Errorf("Platforms = %v", AppConfig.Platforms)
+	}
+}
+
+func TestStripVerboseFlag(t *testing.T) {
+	origVerbose := flagVerbose
+	defer func() { flagVerbose = origVerbose }()
+
+	flagVerbose = false
+	got := stripVerboseFlag([]string{"--verbose", "./...", "--", "--verbose"})
+	if !flagVerbose {
+		t.Errorf("expected flagVerbose to be set")
+	}
+	want := []string{"./...", "--", "--verbose"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stripVerboseFlag = %v, want %v", got, want)
+	}
+}
+
+func TestPrintParsedError_StderrAndContinuationLines(t *testing.T) {
+	origStderr := stderrWriter
+	origVerbose := flagVerbose
+	defer func() {
+		stderrWriter = origStderr
+		flagVerbose = origVerbose
+	}()
+
+	var buf bytes.Buffer
+	stderrWriter = &buf
+	flagVerbose = false
+
+	raw := "# example/pkg\n./main.go:12:5: cannot use x (variable of type T) as io.Reader value:\n\tT does not implement io.Reader (missing method Read)\n"
+	PrintParsedError("linux/amd64", raw)
+
+	out := buf.String()
+	for _, want := range []string{
+		"Build Failed [linux/amd64]",
+		"./main.go:12",
+		"cannot use x",
+		"T does not implement io.Reader (missing method Read)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q in stderr output:\n%s", want, out)
+		}
 	}
 }

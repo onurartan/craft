@@ -21,6 +21,7 @@ profile.out
 
 # Ignored output directories for binaries
 /bin/
+/.craft/
 /dist/
 /releases/
 /npm/bin/
@@ -29,6 +30,15 @@ profile.out
 # Temporary directories used by 'craft dev'
 /tmp/
 craft-dev-*/
+*_min/
+
+# Python cache (docs/server.py)
+__pycache__/
+*.py[cod]
+
+# Local environment secrets
+.env
+.env.local
 
 # MacOS
 .DS_Store

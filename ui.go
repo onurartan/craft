@@ -5,15 +5,66 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/pterm/pterm"
+	"golang.org/x/term"
 )
 
 type uiAPI struct{}
 
-var UI = &uiAPI{}
+var (
+	UI                     = &uiAPI{}
+	stderrWriter io.Writer = os.Stderr
+
+	runBuildStyle = pterm.NewStyle(pterm.FgCyan, pterm.Bold)
+	runDoneStyle  = pterm.NewStyle(pterm.FgGreen, pterm.Bold)
+)
+
+// PrintRunStatus writes a right-aligned status line to stderr.
+func (u *uiAPI) PrintRunStatus(verb, detail string, style *pterm.Style) {
+	if !pterm.Output {
+		return
+	}
+	label := fmt.Sprintf("%11s", verb)
+	if style != nil && isWriterTTY(stderrWriter) {
+		label = style.Sprint(label)
+	}
+	fmt.Fprintf(stderrWriter, "%s %s\n", label, detail)
+}
+
+func isWriterTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
+}
+
+func formatRunDuration(d time.Duration) string {
+	secs := d.Seconds()
+	if secs < 0.1 {
+		return fmt.Sprintf("%.2fs", secs)
+	}
+	return fmt.Sprintf("%.1fs", secs)
+}
+
+func formatDisplayPath(p string) string {
+	if wd, err := os.Getwd(); err == nil && filepath.IsAbs(p) {
+		if rel, err := filepath.Rel(wd, p); err == nil && !strings.HasPrefix(rel, "..") {
+			p = rel
+		}
+	}
+	clean := filepath.ToSlash(filepath.Clean(p))
+	if strings.HasPrefix(clean, "./") || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || filepath.IsAbs(p) {
+		return clean
+	}
+	return "./" + clean
+}
 
 // PrintBanner renders the minimalist identity of the tool.
 func (u *uiAPI) PrintBanner() {
@@ -83,11 +134,13 @@ func (u *uiAPI) PrintSummary(results []BuildResult, totalTime time.Duration) {
 
 	pterm.DefaultTable.WithHasHeader().WithData(tableData).WithSeparator("   ").Render()
 
-	// Print errors gracefully if any
 	for _, r := range results {
+		if r.Output != "" {
+			pterm.Println()
+			pterm.Println(r.Output)
+		}
 		if r.ErrorMsg != "" {
 			pterm.Println()
-			// Instead of a box, use our custom error parser
 			PrintParsedError(r.Platform, r.ErrorMsg)
 		}
 	}

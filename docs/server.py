@@ -30,6 +30,7 @@ USAGE:
 """
 
 import os
+import re
 import sys
 import time
 import argparse
@@ -150,13 +151,11 @@ class CraftDocHandler(SimpleHTTPRequestHandler):
                 except OSError as e:
                     md_content = f"# Error Loading File\n\nCould not read: `{self.WATCH_FILE}`\n\nError: {str(e)}"
                 
-                # Escape backticks and backslashes to prevent breaking the JS string if we were using variables
-                # But since we use <script type="text/markdown"> we just replace the placeholder directly.
-                # Safe injection:
-                html_content = html_content.replace('{{MARKDOWN_CONTENT}}', md_content)
-                
-                # Inject Livereload JS
-                html_content = html_content.replace('</body>', LIVERELOAD_JS.decode('utf-8') + '\n</body>')
+                # Inject Livereload JS into the template BEFORE inserting markdown content
+                # so markdown containing </body> is never altered, and escape </script> tags.
+                html_content = html_content.replace('</body>', LIVERELOAD_JS.decode('utf-8') + '\n</body>', 1)
+                safe_md = re.sub(r'</script', '<\\/script', md_content, flags=re.IGNORECASE)
+                html_content = html_content.replace('{{MARKDOWN_CONTENT}}', safe_md, 1)
                 
                 content_bytes = html_content.encode('utf-8')
                 self.send_response(200)
@@ -233,9 +232,16 @@ def main():
     # otherwise relative paths like '../CRAFT.md' will be calculated incorrectly.
     target_file = None
     if args.md_view:
-        # First try: resolve relative to current working directory (where user ran the command)
-        target_file = os.path.abspath(args.md_view)
-        # Fallback: If it doesn't exist, maybe they wrote the path relative to the script's directory (docs/)
+        # Respect CRAFT_CALLER_DIR first when invoked via `craft task -g craft mdview <file>`
+        caller_dir = os.environ.get('CRAFT_CALLER_DIR')
+        if caller_dir and not os.path.isabs(args.md_view):
+            caller_candidate = os.path.abspath(os.path.join(caller_dir, args.md_view))
+            if os.path.exists(caller_candidate):
+                target_file = caller_candidate
+        if not target_file:
+            # Resolve relative to current working directory
+            target_file = os.path.abspath(args.md_view)
+        # Fallback: If it doesn't exist, check relative to the script's directory (docs/)
         if not os.path.exists(target_file):
             fallback_path = os.path.abspath(os.path.join(script_dir, args.md_view))
             if os.path.exists(fallback_path):
@@ -255,7 +261,7 @@ def main():
             os.path.join(project_root, '.docs')
         ]
 
-    server_address = ('', args.port)
+    server_address = ('127.0.0.1', args.port)
     try:
         httpd = HTTPServer(server_address, CraftDocHandler)
     except OSError as e:

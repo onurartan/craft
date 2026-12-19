@@ -1,39 +1,37 @@
-# Smart Error Parser
+# Compiler Error Parser
 
-The default Go compiler (`go build`) often spits out dense, hard-to-read error messages. When working with large codebases, tracking down the exact file, line, and syntax error from a wall of raw compiler text slows down development.
+When `go build` fails during `craft build`, `craft run`, or `craft dev`, Craft parses the compiler's diagnostic output into structured file/line entries with targeted hints.
 
-## Elegant Terminal UI
+---
 
-Craft deeply integrates with `pterm` to intercept and rewrite Go compiler errors in real-time. 
+## Formatted Output
 
-When a build fails, Craft:
-1. Catches the raw `stderr` from the Go compiler.
-2. Uses Regex to parse the exact file path, line number, and column.
-3. Formats the output into a beautiful, color-coded hierarchy.
+Raw compiler lines (including Unix paths, paths with spaces, and Windows drive paths such as `C:\project\main.go:12:4: ...`) are formatted as:
 
 ```text
 ✖ Build Failed [linux/amd64]
   ↳ cmd/server/main.go:42
-    undefined: fiber.New()
+    undefined: fiber.New
+    Hint: Check for typos or a missing import.
 ```
 
-## Actionable Hints
+### Built-in Hints
 
-Beyond just formatting errors, Craft's Smart Parser acts as a pair programmer. It analyzes the error message and injects **actionable hints** to help you resolve the issue faster.
+| Compiler Diagnostic Pattern | Hint Shown |
+| :--- | :--- |
+| `missing go.sum entry` / `no required module` | `Run 'craft tidy' or 'craft sync' to resolve missing modules.` |
+| `undefined:` | `Check for typos or a missing import.` |
+| `syntax error:` | `Check for missing commas, brackets, or typos around line <N>.` |
 
-For example, if you encounter a missing module error:
-```text
-  ↳ config/loader.go:12
-    no required module provides package github.com/spf13/viper
-    Hint: Run 'craft build' again to auto-install or 'go mod tidy'.
+If compiler output does not match a file/line pattern (for example, linker errors or package cycle errors), Craft prints each non-comment error line verbatim.
+
+---
+
+## Raw Compiler Output (`--verbose`)
+
+Pass `--verbose` to any command to bypass the error parser and print the raw Go compiler output directly:
+
+```bash
+craft build --verbose
+craft dev --verbose
 ```
-
-If you encounter an undefined variable:
-```text
-  ↳ services/auth.go:88
-    undefined: jwtSecret
-    Hint: Did you misspell the variable or forget an import?
-```
-
-> [!NOTE]
-> The Error Parser works flawlessly in both standard `craft build` execution and during continuous hot-reloading in `craft dev`, keeping your terminal clean and your focus sharp.

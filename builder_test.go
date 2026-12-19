@@ -201,3 +201,147 @@ func main() {
 		t.Fatalf("expected binary to be created at %q, but it was not found", outPath)
 	}
 }
+
+func TestExtractGoFlags(t *testing.T) {
+	args := []string{
+		"build", "--out", "dist",
+		"-buildvcs=false", "-race", "-gcflags", "-N -l",
+		"-tags=prod,linux", "-C", "./sub",
+		"--", "-v", "-p", "4",
+	}
+
+	rest, goFlags := extractGoFlags(args)
+
+	expectedRest := []string{"build", "--out", "dist", "--", "-v", "-p", "4"}
+	if !reflect.DeepEqual(rest, expectedRest) {
+		t.Errorf("rest = %v; expected %v", rest, expectedRest)
+	}
+
+	expectedGo := []string{"-buildvcs=false", "-race", "-gcflags=-N -l", "-tags=prod,linux", "-C=./sub"}
+	if !reflect.DeepEqual(goFlags, expectedGo) {
+		t.Errorf("goFlags = %v; expected %v", goFlags, expectedGo)
+	}
+}
+
+func TestBuildCompileArgs(t *testing.T) {
+	cfg := Config{
+		EntryPoint: "./cmd/app",
+		Trimpath:   true,
+		StripDebug: true,
+		Tags:       []string{"base"},
+		BuildFlags: []string{
+			"-buildvcs=false",
+			"-C=./work",
+			"-tags=extra,prod",
+			"-ldflags=-X main.commit=abc",
+			"-ldflags=all=-N",
+			"-race",
+		},
+	}
+
+	got, needsCGO := buildCompileArgs(cfg, "bin/app", false)
+	if !needsCGO {
+		t.Fatal("expected needsCGO=true when -race is active")
+	}
+	if len(got) == 0 || got[0] != "-C=./work" {
+		t.Fatalf("expected -C to be the first flag, got %v", got)
+	}
+
+	joined := strings.Join(got, " ")
+	for _, want := range []string{
+		"-trimpath",
+		"-buildvcs=false",
+		"-ldflags=all=-N",
+		"-race",
+		"-tags base,extra,prod",
+		"-ldflags -s -w -X main.commit=abc",
+		"-o bin/app ./cmd/app",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in %q", want, joined)
+		}
+	}
+}
+
+func TestSetEnv_CaseInsensitiveReplace(t *testing.T) {
+	in := []string{"Path=/usr/bin", "GOOS=darwin", "HOME=/home/test"}
+	out := setEnv(in, "PATH=/custom/bin:/usr/bin", "GOOS=linux")
+
+	pathCount := 0
+	goosVal := ""
+	for _, e := range out {
+		k, v, _ := strings.Cut(e, "=")
+		if strings.EqualFold(k, "PATH") {
+			pathCount++
+		}
+		if k == "GOOS" {
+			goosVal = v
+		}
+	}
+	if pathCount != 1 {
+		t.Errorf("expected exactly 1 PATH entry, got %d (%v)", pathCount, out)
+	}
+	if goosVal != "linux" {
+		t.Errorf("expected GOOS=linux, got %q", goosVal)
+	}
+}
+
+func TestResolveRunBinaryPath(t *testing.T) {
+	base := Config{
+		Name:       "movixar-api",
+		OutputDir:  "bin",
+		EntryPoint: ".",
+		StripDebug: true,
+		Trimpath:   true,
+	}
+
+	// Identical flags reuse ./bin/<app>
+	same := base
+	got := resolveRunBinaryPath(base, same, BuildTarget{OS: "linux", Arch: "amd64"})
+	if want := filepath.Clean("bin/movixar-api"); got != want {
+		t.Errorf("same flags: got %q, want %q", got, want)
+	}
+
+	// Differing flags (e.g. -race) isolate into ./.craft/bin/<app>
+	withRace := base
+	withRace.BuildFlags = []string{"-race"}
+	got = resolveRunBinaryPath(base, withRace, BuildTarget{OS: "linux", Arch: "amd64"})
+	if want := filepath.Clean(".craft/bin/movixar-api"); got != want {
+		t.Errorf("race flag: got %q, want %q", got, want)
+	}
+
+	// Windows appends .exe in both cases
+	got = resolveRunBinaryPath(base, withRace, BuildTarget{OS: "windows", Arch: "amd64"})
+	if want := filepath.Clean(".craft/bin/movixar-api.exe"); got != want {
+		t.Errorf("windows race flag: got %q, want %q", got, want)
+	}
+}
+
+func TestBuildInstallArgs_MergesConfigAndCLIFlags(t *testing.T) {
+	cfg := Config{
+		Trimpath:   true,
+		StripDebug: true,
+		Tags:       []string{"prod"},
+		BuildFlags: []string{"-buildvcs=false"},
+	}
+
+	args, needsCGO := buildInstallArgs(cfg, []string{"-ldflags", "-X main.ver=1.0.0", "-p", "4", "-race"}, []string{"."})
+	if !needsCGO {
+		t.Fatal("expected needsCGO=true when -race is passed")
+	}
+
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"-trimpath",
+		"-buildvcs=false",
+		"-p=4",
+		"-race",
+		"-tags prod",
+		"-ldflags -s -w -X main.ver=1.0.0",
+		".",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in %q", want, joined)
+		}
+	}
+}
